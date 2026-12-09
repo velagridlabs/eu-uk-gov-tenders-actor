@@ -134,7 +134,8 @@ export async function main() {
         chargeEvent: CHARGE_EVENT_NAME,
         window: state.window,
         delivered: totals.delivered,
-        charged: totals.charged,
+        // Use the SDK's per-event count so synthetic $0 default-dataset-item events are excluded and restarts stay accurate.
+        charged: isPpe ? chargingManager.getChargedEventCount(CHARGE_EVENT_NAME) : 0,
         earlyPipeline: totals.earlyPipeline,
         duplicatesSkipped: totals.duplicatesSkipped,
         bySource: totals.bySource,
