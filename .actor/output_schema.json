@@ -1,0 +1,20 @@
+{
+  "$schema": "https://apify.com/schemas/v1/output.ide.json",
+  "actorOutputSchemaVersion": 1,
+  "title": "EU TED & UK Find a Tender Procurement Extractor Output",
+  "description": "Normalized EU TED v3 and UK Find a Tender procurement notices (including UK1/UK2 early pipeline and EU Prior Information Notices) stored in the default dataset, plus a JSON run summary in the default key-value store.",
+  "properties": {
+    "overview": {
+      "type": "string",
+      "title": "Procurement Notices",
+      "description": "Default dataset items containing normalized EU TED and UK Find a Tender notices with buyer, CPV codes, value, deadline, and early-pipeline flags.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Run Summary",
+      "description": "JSON summary of the Actor run (delivered/charged counts, per-source status, warnings, and budget status) stored under OUTPUT in the default key-value store.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+    }
+  }
+}

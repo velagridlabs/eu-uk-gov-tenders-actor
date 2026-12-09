@@ -4,10 +4,13 @@
   "title": "EU TED & UK Find a Tender Procurement Extractor",
   "description": "Government tenders, awards and early-pipeline notices (UK1/UK2, EU Prior Information Notices) from the official EU TED v3 and UK Find a Tender APIs, normalized into one schema. By VelaGrid Labs.",
   "version": "1.0",
+  "buildTag": "latest",
   "meta": {
     "templateId": "js-empty"
   },
   "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "readme": "../README.md",
   "storages": {
     "dataset": "./dataset_schema.json"
   },
