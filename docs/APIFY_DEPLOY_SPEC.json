@@ -1,0 +1,34 @@
+{
+  "name": "eu-uk-gov-tenders",
+  "title": "EU TED & UK Find a Tender Procurement Extractor",
+  "description": "Government tenders, awards and early-pipeline notices (UK1/UK2, EU Prior Information Notices) from the official EU TED v3 and UK Find a Tender APIs, normalized into one schema. Empty and failed runs are free.",
+  "seoTitle": "EU TED & UK Find a Tender Scraper and Tenders API",
+  "seoDescription": "Extract EU TED v3 and UK Find a Tender notices by CPV, country, keyword and value, including UK1/UK2 early pipeline and EU prior information notices.",
+  "categories": ["BUSINESS", "LEAD_GENERATION", "AUTOMATION"],
+  "github_repo": "Kkordik/eu-uk-gov-tenders-actor",
+  "ppe_event": {
+    "tender-extracted": {
+      "eventTitle": "Tender extracted",
+      "eventDescription": "One procurement notice delivered to the dataset. Empty results, filtered-out notices and failed sources are free.",
+      "eventPriceUsd": 0.003
+    }
+  },
+  "monetization_notes": [
+    "The price is a recommendation; if it changes, update the README pricing table to match.",
+    "Remove the synthetic 'apify-default-dataset-item' event: with it enabled, every record would be billed twice."
+  ],
+  "environment_variables": [],
+  "default_run_options": {
+    "build": "latest",
+    "memoryMbytes": 512,
+    "timeoutSecs": 3600
+  },
+  "test_input": {
+    "sources": ["eu_ted", "uk_fts"],
+    "cpvCodes": ["72000000", "48000000"],
+    "publishedFrom": "2026-12-01",
+    "publishedTo": "2026-12-07",
+    "maxItems": 10
+  },
+  "expected_test_result": "status SUCCEEDED; 10 records, 5 from eu_ted and 5 from uk_fts, each with a CPV code starting 72 or 48 and publishedAt between 2026-12-01 and 2026-12-07; tender-extracted charged 10 times ($0.03)."
+}

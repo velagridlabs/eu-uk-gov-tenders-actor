@@ -1,0 +1,97 @@
+{
+  "title": "EU & UK Procurement Extractor Input",
+  "description": "All fields are optional. With no input the Actor returns up to 100 notices published in the last 7 days from both sources.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "sources": {
+      "title": "Sources",
+      "type": "array",
+      "description": "Official APIs to search. Results are interleaved so both share maxItems.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["eu_ted", "uk_fts"],
+        "enumTitles": ["EU TED (Tenders Electronic Daily)", "UK Find a Tender"]
+      },
+      "default": ["eu_ted", "uk_fts"]
+    },
+    "cpvCodes": {
+      "title": "CPV codes or prefixes",
+      "type": "array",
+      "description": "2 to 8 digits. A full code includes everything under it (72000000 = all IT services). A notice matches if any of its CPV codes matches any entry.",
+      "editor": "stringList",
+      "items": { "type": "string", "pattern": "^\\s*\\d{2,8}(-\\d)?\\s*$" },
+      "maxItems": 50,
+      "sectionCaption": "Filters"
+    },
+    "keywords": {
+      "title": "Keywords",
+      "type": "array",
+      "description": "Whole words or phrases; a notice matches if any one is found. EU TED searches the full notice text, UK Find a Tender the title, description and buyer name.",
+      "editor": "stringList",
+      "items": { "type": "string", "maxLength": 100 },
+      "maxItems": 20
+    },
+    "countries": {
+      "title": "Buyer countries",
+      "type": "array",
+      "description": "ISO-2 or ISO-3 codes, e.g. FR, DEU, NL. UK Find a Tender is searched only when this is empty or includes GB.",
+      "editor": "stringList",
+      "items": { "type": "string", "pattern": "^\\s*[A-Za-z]{2,3}\\s*$" }
+    },
+    "stages": {
+      "title": "Notice stages",
+      "type": "array",
+      "description": "Leave empty for all stages.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["planning", "tender", "award"],
+        "enumTitles": ["Planning (early pipeline)", "Tender (open opportunity)", "Award and contract"]
+      }
+    },
+    "includeEarlyPipeline": {
+      "title": "Include early pipeline notices",
+      "type": "boolean",
+      "description": "UK1 pipeline, UK2 preliminary market engagement, UK3 planned procurement and EU Prior Information / consultation notices.",
+      "default": true
+    },
+    "publishedFrom": {
+      "title": "Published from",
+      "type": "string",
+      "description": "YYYY-MM-DD. Defaults to 7 days before 'Published to'.",
+      "editor": "datepicker",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "sectionCaption": "Date window and value"
+    },
+    "publishedTo": {
+      "title": "Published to",
+      "type": "string",
+      "description": "YYYY-MM-DD, inclusive. Defaults to today (UTC). The window may span at most 366 days.",
+      "editor": "datepicker",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "minValue": {
+      "title": "Minimum contract value",
+      "type": "integer",
+      "description": "Compared in the notice's own currency (no conversion). Notices without a published value are excluded.",
+      "minimum": 0
+    },
+    "maxValue": {
+      "title": "Maximum contract value",
+      "type": "integer",
+      "description": "Compared in the notice's own currency (no conversion). Notices without a published value are excluded.",
+      "minimum": 0
+    },
+    "maxItems": {
+      "title": "Max tenders",
+      "type": "integer",
+      "description": "Maximum records delivered (and charged) in this run.",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 10000,
+      "sectionCaption": "Limits"
+    }
+  }
+}

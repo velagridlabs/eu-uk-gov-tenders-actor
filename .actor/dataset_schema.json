@@ -1,0 +1,309 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "type": "string"
+      },
+      "noticeId": {
+        "type": "string"
+      },
+      "ocid": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "noticeStage": {
+        "type": "string"
+      },
+      "isEarlyPipeline": {
+        "type": "boolean"
+      },
+      "noticeTypeCode": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "buyerName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "buyerCountry": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "cpvCodes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "primaryCpv": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "estimatedValue": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "currency": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "valueBasis": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "publishedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "deadlineAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "noticeUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "languages": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "fetchedAt": {
+        "type": "string"
+      }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "description": "All delivered notices.",
+      "transformation": {
+        "fields": [
+          "title",
+          "buyerName",
+          "buyerCountry",
+          "noticeStage",
+          "estimatedValue",
+          "currency",
+          "primaryCpv",
+          "publishedAt",
+          "deadlineAt",
+          "source",
+          "noticeUrl"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "title": {
+            "label": "Title",
+            "format": "text"
+          },
+          "buyerName": {
+            "label": "Buyer",
+            "format": "text"
+          },
+          "buyerCountry": {
+            "label": "Country",
+            "format": "text"
+          },
+          "noticeStage": {
+            "label": "Stage",
+            "format": "text"
+          },
+          "estimatedValue": {
+            "label": "Value",
+            "format": "number"
+          },
+          "currency": {
+            "label": "Currency",
+            "format": "text"
+          },
+          "primaryCpv": {
+            "label": "CPV",
+            "format": "text"
+          },
+          "publishedAt": {
+            "label": "Published",
+            "format": "text"
+          },
+          "deadlineAt": {
+            "label": "Deadline",
+            "format": "text"
+          },
+          "source": {
+            "label": "Source",
+            "format": "text"
+          },
+          "noticeUrl": {
+            "label": "Notice",
+            "format": "link"
+          }
+        }
+      }
+    },
+    "early_pipeline": {
+      "title": "Early pipeline",
+      "description": "Columns for pre-tender work. Sort by \"Early pipeline\", or run with stages [\"planning\"] to get only these notices.",
+      "transformation": {
+        "fields": [
+          "isEarlyPipeline",
+          "noticeTypeCode",
+          "title",
+          "buyerName",
+          "buyerCountry",
+          "primaryCpv",
+          "deadlineAt",
+          "publishedAt",
+          "description",
+          "noticeUrl"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "isEarlyPipeline": {
+            "label": "Early pipeline",
+            "format": "boolean"
+          },
+          "noticeTypeCode": {
+            "label": "Notice type",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
+            "format": "text"
+          },
+          "buyerName": {
+            "label": "Buyer",
+            "format": "text"
+          },
+          "buyerCountry": {
+            "label": "Country",
+            "format": "text"
+          },
+          "primaryCpv": {
+            "label": "CPV",
+            "format": "text"
+          },
+          "deadlineAt": {
+            "label": "Deadline",
+            "format": "text"
+          },
+          "publishedAt": {
+            "label": "Published",
+            "format": "text"
+          },
+          "description": {
+            "label": "Description",
+            "format": "text"
+          },
+          "noticeUrl": {
+            "label": "Notice",
+            "format": "link"
+          }
+        }
+      }
+    },
+    "high_value": {
+      "title": "High value",
+      "description": "Value-first columns. Sort by \"Value\" (currencies are not converted), or run with minValue to get only large contracts.",
+      "transformation": {
+        "fields": [
+          "estimatedValue",
+          "currency",
+          "valueBasis",
+          "title",
+          "buyerName",
+          "buyerCountry",
+          "noticeStage",
+          "cpvCodes",
+          "deadlineAt",
+          "noticeUrl"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "estimatedValue": {
+            "label": "Value",
+            "format": "number"
+          },
+          "currency": {
+            "label": "Currency",
+            "format": "text"
+          },
+          "valueBasis": {
+            "label": "Value basis",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
+            "format": "text"
+          },
+          "buyerName": {
+            "label": "Buyer",
+            "format": "text"
+          },
+          "buyerCountry": {
+            "label": "Country",
+            "format": "text"
+          },
+          "noticeStage": {
+            "label": "Stage",
+            "format": "text"
+          },
+          "cpvCodes": {
+            "label": "All CPV codes",
+            "format": "array"
+          },
+          "deadlineAt": {
+            "label": "Deadline",
+            "format": "text"
+          },
+          "noticeUrl": {
+            "label": "Notice",
+            "format": "link"
+          }
+        }
+      }
+    }
+  }
+}
