@@ -1,7 +1,7 @@
 {
   "name": "eu-uk-gov-tenders-actor",
   "version": "1.0.0",
-  "description": "EU TED v3 & UK Find a Tender procurement extractor by VelaGrid Labs: normalized tenders, awards and early-pipeline notices (UK1/UK2/PIN) from official APIs.",
+  "description": "EU TED & UK Find a Tender procurement pipeline by VelaGrid Labs: unified, normalized tenders, awards and early-pipeline notices (UK1-UK3/PIN) for workflows and MCP agents.",
   "type": "module",
   "main": "src/main.js",
   "engines": {

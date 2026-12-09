@@ -1,13 +1,14 @@
 # EU TED & UK Find a Tender Procurement Extractor
 
-**A bid-desk feed of EU and UK public tenders, in one schema, at $0.003 per tender. By [VelaGrid Labs](https://velagridlabs.com).**
+**A zero-maintenance, unified bid-desk feed of EU and UK public tenders — normalized for CRMs, workflows, and AI agents at $0.003 per tender. By [VelaGrid Labs](https://velagridlabs.com).**
 
-Live data from the two official APIs, the [EU TED Search API v3](https://ted.europa.eu) and the [UK Find a Tender](https://www.find-tender.service.gov.uk) OCDS API. No browser, no proxies, no API key.
+Grounded in authoritative European Union ([TED](https://ted.europa.eu)) and UK ([Find a Tender](https://www.find-tender.service.gov.uk)) public procurement registries for verifiable, audit-grade tender data with zero LLM hallucinations. Connect in 30 seconds via scheduled runs, webhooks, n8n/Make, REST API, or MCP — without building or maintaining dual-registry schemas, pagination, or rate-limit handling yourself.
 
-- **Bid on fewer, better tenders:** filter by CPV code, buyer country, keyword, publication date, contract value and stage, then narrow to the buyers you sell to (`buyerKeywords`) and drop the work you never bid on (`excludeKeywords`).
-- **Get in before the tender opens:** UK Procurement Act 2023 **UK1 Pipeline**, **UK2 Preliminary Market Engagement** and **UK3 Planned Procurement** notices, plus EU **Prior Information Notices (PIN)** and **market consultations (PMC)**, all flagged with `isEarlyPipeline: true`.
-- **Pay only for tenders you keep:** filtered-out notices, empty searches, invalid input and source outages cost **$0**.
-- **One record shape** for both sources, ready for a CRM, a spreadsheet, a bid/no-bid sheet or an AI agent over MCP.
+- **Bid on fewer, better tenders:** filter by CPV code, buyer country, keyword, publication date, contract value, and stage, then narrow to target accounts (`buyerKeywords`) and drop irrelevant tenders (`excludeKeywords`) before billing.
+- **Capture early-pipeline demand before tenders open:** UK Procurement Act 2023 **UK1 Pipeline**, **UK2 Preliminary Market Engagement**, and **UK3 Planned Procurement** notices, plus EU **Prior Information Notices (PIN)** and **market consultations (PMC)**, automatically flagged with `isEarlyPipeline: true`.
+- **Zero-maintenance cross-registry operations:** handles EU TED v3 and UK OCDS pagination, rate-limit backoff, value/deadline normalization, and checkpointing under one consistent schema.
+- **Pay only for tenders you keep:** filtered-out notices, empty searches, invalid input, and upstream outages cost **$0**.
+- **Workflow & AI-agent ready:** drop-in output for CRMs, bid/no-bid spreadsheets, n8n/Make automations, and AI agents over MCP.
 
 [Run it on Apify](https://apify.com/velagrid/eu-uk-gov-tenders) · [Source on GitHub](https://github.com/velagridlabs/eu-uk-gov-tenders-actor) · [VelaGrid Labs](https://velagridlabs.com)
 

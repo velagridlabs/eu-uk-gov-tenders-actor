@@ -7,7 +7,7 @@
     "sources": {
       "title": "Sources",
       "type": "array",
-      "description": "Official APIs to search. Results are interleaved so both share maxItems.",
+      "description": "Procurement registries to include. Results are interleaved so both share maxItems.",
       "editor": "select",
       "items": {
         "type": "string",

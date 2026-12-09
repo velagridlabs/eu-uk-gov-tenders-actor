@@ -1,9 +1,9 @@
 {
   "name": "eu-uk-gov-tenders",
   "title": "EU TED & UK Find a Tender Procurement Extractor",
-  "description": "Government tenders, awards and early-pipeline notices (UK1/UK2, EU Prior Information Notices) from the official EU TED v3 and UK Find a Tender APIs, normalized into one schema. Empty and failed runs are free.",
-  "seoTitle": "EU TED & UK Find a Tender Scraper and Tenders API",
-  "seoDescription": "Extract EU TED v3 and UK Find a Tender notices by CPV, country, keyword and value, including UK1/UK2 early pipeline and EU prior information notices.",
+  "description": "Zero-maintenance EU TED & UK Find a Tender procurement pipeline: tenders, awards, and early-pipeline notices (UK1-UK3, EU PIN/PMC) unified into one auditable schema for CRMs, workflows, and MCP agents. Filtered-out and empty runs are free.",
+  "seoTitle": "EU TED & UK Find a Tender Procurement Pipeline & MCP",
+  "seoDescription": "Unified EU TED & UK Find a Tender procurement pipeline with UK1/UK2/PIN early-pipeline flags, buyer filtering, and MCP/n8n readiness at $3/1k tenders.",
   "categories": ["BUSINESS", "LEAD_GENERATION", "AUTOMATION"],
   "github_repo": "velagridlabs/eu-uk-gov-tenders-actor",
   "ppe_event": {
