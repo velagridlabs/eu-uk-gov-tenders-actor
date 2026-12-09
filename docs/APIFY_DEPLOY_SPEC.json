@@ -5,7 +5,7 @@
   "seoTitle": "EU TED & UK Find a Tender Scraper and Tenders API",
   "seoDescription": "Extract EU TED v3 and UK Find a Tender notices by CPV, country, keyword and value, including UK1/UK2 early pipeline and EU prior information notices.",
   "categories": ["BUSINESS", "LEAD_GENERATION", "AUTOMATION"],
-  "github_repo": "Kkordik/eu-uk-gov-tenders-actor",
+  "github_repo": "velagridlabs/eu-uk-gov-tenders-actor",
   "ppe_event": {
     "tender-extracted": {
       "eventTitle": "Tender extracted",
