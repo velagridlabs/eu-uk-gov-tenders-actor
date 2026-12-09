@@ -113,18 +113,18 @@
   "views": {
     "overview": {
       "title": "Overview",
-      "description": "All delivered notices.",
+      "description": "Every delivered tender in one row: buyer, title, country, CPV, deadline, value, source and notice link.",
       "transformation": {
         "fields": [
-          "title",
           "buyerName",
+          "title",
           "buyerCountry",
-          "noticeStage",
+          "primaryCpv",
+          "deadlineAt",
           "estimatedValue",
           "currency",
-          "primaryCpv",
+          "noticeStage",
           "publishedAt",
-          "deadlineAt",
           "source",
           "noticeUrl"
         ]
@@ -132,20 +132,24 @@
       "display": {
         "component": "table",
         "properties": {
-          "title": {
-            "label": "Title",
-            "format": "text"
-          },
           "buyerName": {
             "label": "Buyer",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
             "format": "text"
           },
           "buyerCountry": {
             "label": "Country",
             "format": "text"
           },
-          "noticeStage": {
-            "label": "Stage",
+          "primaryCpv": {
+            "label": "CPV",
+            "format": "text"
+          },
+          "deadlineAt": {
+            "label": "Deadline",
             "format": "text"
           },
           "estimatedValue": {
@@ -156,16 +160,12 @@
             "label": "Currency",
             "format": "text"
           },
-          "primaryCpv": {
-            "label": "CPV",
+          "noticeStage": {
+            "label": "Stage",
             "format": "text"
           },
           "publishedAt": {
             "label": "Published",
-            "format": "text"
-          },
-          "deadlineAt": {
-            "label": "Deadline",
             "format": "text"
           },
           "source": {
@@ -181,17 +181,18 @@
     },
     "early_pipeline": {
       "title": "Early pipeline",
-      "description": "Columns for pre-tender work. Sort by \"Early pipeline\", or run with stages [\"planning\"] to get only these notices.",
+      "description": "Pre-tender market engagement: UK1 pipeline, UK2 preliminary market engagement, UK3 planned procurement and EU prior information (PIN) / market consultation (PMC) notices. Sort by \"Early pipeline\", or run with stages [\"planning\"] to get only these notices.",
       "transformation": {
         "fields": [
           "isEarlyPipeline",
           "noticeTypeCode",
-          "title",
           "buyerName",
+          "title",
           "buyerCountry",
           "primaryCpv",
           "deadlineAt",
           "publishedAt",
+          "source",
           "description",
           "noticeUrl"
         ]
@@ -207,12 +208,12 @@
             "label": "Notice type",
             "format": "text"
           },
-          "title": {
-            "label": "Title",
-            "format": "text"
-          },
           "buyerName": {
             "label": "Buyer",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
             "format": "text"
           },
           "buyerCountry": {
@@ -224,11 +225,15 @@
             "format": "text"
           },
           "deadlineAt": {
-            "label": "Deadline",
+            "label": "Engagement deadline",
             "format": "text"
           },
           "publishedAt": {
             "label": "Published",
+            "format": "text"
+          },
+          "source": {
+            "label": "Source",
             "format": "text"
           },
           "description": {
@@ -242,20 +247,21 @@
         }
       }
     },
-    "high_value": {
-      "title": "High value",
-      "description": "Value-first columns. Sort by \"Value\" (currencies are not converted), or run with minValue to get only large contracts.",
+    "high_value_tenders": {
+      "title": "High-value tenders",
+      "description": "Value-first columns for qualifying large contracts. Sort by \"Estimated value\" (currencies are not converted), or run with minValue to get only large contracts.",
       "transformation": {
         "fields": [
           "estimatedValue",
           "currency",
           "valueBasis",
-          "title",
           "buyerName",
+          "title",
           "buyerCountry",
-          "noticeStage",
-          "cpvCodes",
           "deadlineAt",
+          "primaryCpv",
+          "cpvCodes",
+          "noticeStage",
           "noticeUrl"
         ]
       },
@@ -263,7 +269,7 @@
         "component": "table",
         "properties": {
           "estimatedValue": {
-            "label": "Value",
+            "label": "Estimated value",
             "format": "number"
           },
           "currency": {
@@ -274,28 +280,32 @@
             "label": "Value basis",
             "format": "text"
           },
-          "title": {
-            "label": "Title",
-            "format": "text"
-          },
           "buyerName": {
             "label": "Buyer",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
             "format": "text"
           },
           "buyerCountry": {
             "label": "Country",
             "format": "text"
           },
-          "noticeStage": {
-            "label": "Stage",
+          "deadlineAt": {
+            "label": "Deadline",
+            "format": "text"
+          },
+          "primaryCpv": {
+            "label": "CPV",
             "format": "text"
           },
           "cpvCodes": {
             "label": "All CPV codes",
             "format": "array"
           },
-          "deadlineAt": {
-            "label": "Deadline",
+          "noticeStage": {
+            "label": "Stage",
             "format": "text"
           },
           "noticeUrl": {

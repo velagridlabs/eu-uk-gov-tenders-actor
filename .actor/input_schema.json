@@ -33,6 +33,22 @@
       "items": { "type": "string", "maxLength": 100 },
       "maxItems": 20
     },
+    "buyerKeywords": {
+      "title": "Buyer name contains",
+      "type": "array",
+      "description": "Bid-desk filter: keep only notices whose buyer / contracting authority name contains at least one of these terms (case-insensitive substring, e.g. \"NHS\", \"Council\", \"Ministerie\"). Applied before delivery, so dropped notices are never charged.",
+      "editor": "stringList",
+      "items": { "type": "string", "maxLength": 100 },
+      "maxItems": 50
+    },
+    "excludeKeywords": {
+      "title": "Exclude if text contains",
+      "type": "array",
+      "description": "Bid-desk filter: drop notices whose title, description or buyer name contains any of these terms (case-insensitive substring, e.g. \"catering\", \"cleaning\"). Applied before delivery, so dropped notices are never charged.",
+      "editor": "stringList",
+      "items": { "type": "string", "maxLength": 100 },
+      "maxItems": 50
+    },
     "countries": {
       "title": "Buyer countries",
       "type": "array",

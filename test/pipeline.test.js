@@ -113,14 +113,17 @@ test('a budget that covers nothing fetches and writes nothing', async () => {
     assert.deepEqual(totals.warnings, []);
 });
 
-test('an SDK refusal (nothing stored) is not counted as delivered', async () => {
+test('a charge refused at the limit after the write keeps the (free) row and stops', async () => {
+    // Write-then-charge: the row is already in the dataset, so it is recorded, never re-delivered, unbilled.
     const state = {};
     const totals = await runPipeline({
         sources: [tedSource(tedItems(3))], options: optionsFor(), state, isPpe: true, getRemainingBudget: () => 5,
         deliver: async () => ({ chargedCount: 0, eventChargeLimitReached: true }), logger: silent,
     });
-    assert.equal(totals.delivered, 0);
-    assert.deepEqual(state.delivered, {});
+    assert.equal(totals.delivered, 1);
+    assert.equal(totals.charged, 0);
+    assert.equal(totals.chargeLimitReached, true);
+    assert.equal(Object.keys(state.delivered).length, 1);
 });
 
 test('without PPE nothing is charged', async () => {
@@ -287,4 +290,48 @@ test('UK source is skipped, with a warning, when countries exclude GB', () => {
 test('TED records are not re-filtered by CPV or keyword locally', () => {
     const record = normalizeTed(tedPin(), { fetchedAt: FETCHED_AT });
     assert.equal(matchesFilters(record, optionsFor({ keywords: ['unrelated'], cpvCodes: ['11111111'] })), true);
+});
+
+test('relevanceVerdict: buyerKeywords is a case-insensitive substring match on the buyer only', async () => {
+    const { relevanceVerdict } = await import('../src/pipeline.js');
+    const record = { buyerName: 'Walsall Metropolitan Borough COUNCIL', title: 'NHS waste', description: null };
+    assert.equal(relevanceVerdict(record, optionsFor({ buyerKeywords: ['council'] })), null);
+    assert.equal(relevanceVerdict(record, optionsFor({ buyerKeywords: ['WALSALL MET'] })), null);
+    assert.equal(relevanceVerdict(record, optionsFor({ buyerKeywords: ['xx', 'borough'] })), null);
+    assert.equal(relevanceVerdict(record, optionsFor({ buyerKeywords: ['nhs'] })), 'buyerKeywords', 'title is not the buyer');
+    assert.equal(relevanceVerdict({ ...record, buyerName: null }, optionsFor({ buyerKeywords: ['council'] })), 'buyerKeywords');
+    assert.equal(relevanceVerdict(record, optionsFor({})), null);
+});
+
+test('relevanceVerdict: excludeKeywords checks title, description and buyer', async () => {
+    const { relevanceVerdict } = await import('../src/pipeline.js');
+    const record = { buyerName: 'Gmina Dobrzany', title: 'Usługi transportu', description: 'School CATERING lot' };
+    assert.equal(relevanceVerdict(record, optionsFor({ excludeKeywords: ['catering'] })), 'excludeKeywords');
+    assert.equal(relevanceVerdict(record, optionsFor({ excludeKeywords: ['USŁUGI'] })), 'excludeKeywords');
+    assert.equal(relevanceVerdict(record, optionsFor({ excludeKeywords: ['dobrzany'] })), 'excludeKeywords');
+    assert.equal(relevanceVerdict(record, optionsFor({ excludeKeywords: ['cleaning'] })), null);
+    // Substring, not whole word.
+    assert.equal(relevanceVerdict(record, optionsFor({ excludeKeywords: ['cater'] })), 'excludeKeywords');
+    // Exclusion wins over a buyer match.
+    assert.equal(relevanceVerdict(record, optionsFor({ buyerKeywords: ['gmina'], excludeKeywords: ['catering'] })), 'excludeKeywords');
+});
+
+test('relevanceVerdict: hostile terms are literal and fast (no regex)', async () => {
+    const { relevanceVerdict } = await import('../src/pipeline.js');
+    const long = `${'a'.repeat(50_000)}!`;
+    const options = optionsFor({ excludeKeywords: ['(ab+)+$', 'x .* y'], buyerKeywords: ['a'.repeat(100)] });
+    const started = performance.now();
+    assert.equal(relevanceVerdict({ buyerName: long, title: long, description: long }, options), null);
+    assert.ok(performance.now() - started < 200);
+    assert.equal(relevanceVerdict({ buyerName: 'a'.repeat(100), title: 'x .* y' }, options), 'excludeKeywords');
+});
+
+test('relevance filters run before deliver for both sources; filtered tenders are $0', async () => {
+    const options = { buyerKeywords: ['walsall'], excludeKeywords: ['mattresses'] };
+    const { totals, rows } = await run([tedSource(tedItems(3)), ukSource(ukItems(3))], { input: options });
+    assert.equal(rows.length, 0);
+    assert.equal(totals.charged, 0);
+    assert.deepEqual(totals.relevanceFiltered, { buyerKeywords: 3, excludeKeywords: 3 });
+    assert.equal(totals.sources.eu_ted.matched, 0);
+    assert.equal(totals.sources.uk_fts.filteredOut, 3);
 });

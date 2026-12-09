@@ -88,3 +88,33 @@ for (const [name, input] of Object.entries({
 })) {
     test(`rejects ${name}`, () => assert.throws(() => parse(input), InputError));
 }
+
+test('buyerKeywords / excludeKeywords default to empty and are folded, trimmed and de-duplicated', () => {
+    assert.deepEqual([parse({}).options.buyerKeywords, parse({}).options.excludeKeywords], [[], []]);
+    const { options, warnings } = parse({
+        buyerKeywords: ['  NHS  ', 'nhs', 'Borough   Council', ''],
+        excludeKeywords: ['Catering', 'CLEANING', 'ﬁre safety'],
+    });
+    assert.deepEqual(options.buyerKeywords, ['nhs', 'borough council']);
+    // NFKC folds the "ﬁ" ligature, so it matches ordinary text.
+    assert.deepEqual(options.excludeKeywords, ['catering', 'cleaning', 'fire safety']);
+    assert.deepEqual(warnings, []);
+});
+
+test('relevance terms keep regex and query metacharacters as literal text', () => {
+    const { options } = parse({ excludeKeywords: ['(ab+)+$', 'c++ [x]*', 'O\'Brien & Co.'] });
+    assert.deepEqual(options.excludeKeywords, ['(ab+)+$', 'c++ [x]*', 'o\'brien & co.']);
+});
+
+test('relevance terms are bounded and validated', () => {
+    for (const name of ['buyerKeywords', 'excludeKeywords']) {
+        assert.throws(() => parse({ [name]: 'nhs' }), InputError);
+        assert.throws(() => parse({ [name]: [{}] }), InputError);
+        assert.throws(() => parse({ [name]: Array.from({ length: 51 }, (_, i) => `term${i}`) }), /at most 50/);
+        assert.doesNotThrow(() => parse({ [name]: Array.from({ length: 50 }, (_, i) => `term${i}`) }));
+        assert.throws(() => parse({ [name]: ['x'.repeat(101)] }), /limited to 100/);
+        assert.doesNotThrow(() => parse({ [name]: ['x'.repeat(100)] }));
+        assert.throws(() => parse({ [name]: ['a'] }), /at least 2 letters or digits/);
+        assert.throws(() => parse({ [name]: ['--'] }), /at least 2 letters or digits/);
+    }
+});

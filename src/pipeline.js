@@ -6,9 +6,13 @@
  *  - only a delivered tender record is charged; empty and failed sources cost nothing;
  *  - the budget is checked before every write, so no record is written that cannot be paid for;
  *  - `source:noticeId` is delivered once per run, including across restarts;
- *  - one source failing never discards what the other delivers.
+ *  - one source failing never discards what the other delivers;
+ *  - bid-desk relevance filters (buyerKeywords / excludeKeywords) run before any write or charge;
+ *  - a row is written before it is charged, so a billed tender is always in the dataset.
  */
 import { UpstreamError } from './http.js';
+import { DeliveryError } from './delivery.js';
+import { foldText } from './input.js';
 
 export const CHARGE_EVENT_NAME = 'tender-extracted';
 
@@ -51,6 +55,21 @@ export function matchesKeywords(record, keywords) {
     if (!keywords.length) return true;
     const haystack = wordString(`${record.title ?? ''}\n${record.description ?? ''}\n${record.buyerName ?? ''}`);
     return keywords.some((keyword) => haystack.includes(wordString(keyword)));
+}
+
+/**
+ * Bid-desk relevance filters, applied to both sources after the search filters.
+ * Plain case-insensitive substring tests (String#includes on folded text): no regex, no ReDoS.
+ * @returns null when the record is kept, otherwise the name of the filter that dropped it.
+ */
+export function relevanceVerdict(record, { buyerKeywords = [], excludeKeywords = [] } = {}) {
+    const buyer = foldText(record.buyerName);
+    if (buyerKeywords.length && !buyerKeywords.some((term) => buyer.includes(term))) return 'buyerKeywords';
+    if (excludeKeywords.length) {
+        const text = `${foldText(record.title)}\n${foldText(record.description)}\n${buyer}`;
+        if (excludeKeywords.some((term) => text.includes(term))) return 'excludeKeywords';
+    }
+    return null;
 }
 
 const londonDate = new Intl.DateTimeFormat('en-CA', {
@@ -102,13 +121,18 @@ export async function runPipeline({
     const { counters, delivered } = state;
     const warnings = [];
     let chargeLimitReached = false;
+    // Set when a write or a charge fails for good; the run stops without delivering anything else.
+    let deliveryHalted = null;
+    const relevanceFiltered = { buyerKeywords: 0, excludeKeywords: 0 };
 
     const lanes = sources.map((source) => ({
         ...source,
         iterator: source.pages[Symbol.asyncIterator](),
         queue: [],
         exhausted: false,
-        report: { status: 'ok', pagesFetched: 0, scanned: 0, matched: 0, malformed: 0, delivered: 0 },
+        report: {
+            status: 'ok', pagesFetched: 0, scanned: 0, matched: 0, filteredOut: 0, malformed: 0, delivered: 0,
+        },
     }));
 
     const addWarning = (source, code, message, extra = {}) => {
@@ -120,7 +144,7 @@ export async function runPipeline({
     const budgetExhausted = () => isPpe && getRemainingBudget() <= 0;
     const stopped = () => {
         if (budgetExhausted()) chargeLimitReached = true;
-        return chargeLimitReached || itemLimitReached() || shouldStop();
+        return chargeLimitReached || Boolean(deliveryHalted) || itemLimitReached() || shouldStop();
     };
 
     async function fetchPage(lane) {
@@ -153,8 +177,15 @@ export async function runPipeline({
             if (!record) {
                 lane.report.malformed += 1;
             } else if (matchesFilters(record, options)) {
-                lane.report.matched += 1;
-                lane.queue.push(record);
+                const dropped = relevanceVerdict(record, options);
+                if (dropped) {
+                    // Never written, never charged.
+                    relevanceFiltered[dropped] += 1;
+                    lane.report.filteredOut += 1;
+                } else {
+                    lane.report.matched += 1;
+                    lane.queue.push(record);
+                }
             }
         }
     }
@@ -167,20 +198,35 @@ export async function runPipeline({
                 counters.duplicatesSkipped += 1;
                 continue;
             }
-            const result = await deliver(record);
+            let result;
+            try {
+                result = await deliver(record);
+            } catch (err) {
+                // The row is not in the dataset and was not charged; stop instead of skipping it silently.
+                if (!(err instanceof DeliveryError)) throw err;
+                lane.queue.unshift(record);
+                deliveryHalted = 'DELIVERY_FAILED';
+                addWarning(lane.name, 'DELIVERY_FAILED', `${err.message} Nothing was charged for it; the run stopped.`);
+                await persist(state, { force: true });
+                return;
+            }
             if (isPpe) {
-                const charged = result?.chargedCount ?? 0;
-                if (result?.eventChargeLimitReached) chargeLimitReached = true;
-                // The SDK stores nothing when it cannot charge at all.
-                if (result?.eventChargeLimitReached && charged === 0) return;
-                counters.charged += charged;
+                if (result?.chargeError) {
+                    // The row is in the dataset; the charge may or may not have reached the platform.
+                    deliveryHalted = 'CHARGE_FAILED';
+                    addWarning(lane.name, 'CHARGE_FAILED', `Charging for ${key} failed after the tender was delivered: `
+                        + `${result.chargeError?.message ?? result.chargeError}. The run stopped; delivered tenders were kept.`);
+                } else {
+                    counters.charged += result?.chargedCount ?? 0;
+                    if (result?.eventChargeLimitReached) chargeLimitReached = true;
+                }
             }
             delivered[key] = 1;
             counters.delivered += 1;
             counters.bySource[lane.name] = (counters.bySource[lane.name] ?? 0) + 1;
             lane.report.delivered += 1;
             if (record.isEarlyPipeline) counters.earlyPipeline += 1;
-            await persist(state, { force: chargeLimitReached });
+            await persist(state, { force: chargeLimitReached || Boolean(deliveryHalted) });
             return;
         }
     }
@@ -232,5 +278,7 @@ export async function runPipeline({
         warnings,
         chargeLimitReached,
         itemLimitReached: itemLimitReached(),
+        relevanceFiltered,
+        deliveryHalted,
     };
 }

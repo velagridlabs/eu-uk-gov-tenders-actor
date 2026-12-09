@@ -22,7 +22,7 @@ async function withStorage(callback) {
 
 async function runActor(dir, { input = INPUT, mode = 'ok', env = {} } = {}) {
     await writeFile(path.join(dir, 'key_value_stores/default/INPUT.json'), JSON.stringify(input));
-    const child = spawn(process.execPath, ['--import', './test/mock_fetch.js', 'src/main.js'], {
+    const child = spawn(process.execPath, ['--import', './test/mock_fetch.js', '--import', './test/mock_sdk.js', 'src/main.js'], {
         cwd: root,
         env: {
             ...process.env,
@@ -121,4 +121,92 @@ test('invalid input fails before any request or charge', () => withStorage(async
     assert.notEqual(code, 0);
     assert.match(output, /Invalid input/);
     assert.equal(await charges(dir), 0);
+}));
+
+const countBy = (rows, field) => rows.reduce((acc, row) => ({ ...acc, [row[field]]: (acc[row[field]] ?? 0) + 1 }), {});
+
+test('buyerKeywords keeps only matching buyers; filtered tenders are not written or charged', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { input: { ...INPUT, buyerKeywords: ['WALSALL'] } });
+    assert.equal(code, 0, output);
+    const rows = await readDataset(dir, 'default');
+    assert.deepEqual(countBy(rows, 'source'), { uk_fts: 4 });
+    assert.equal(await charges(dir), 4);
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.charged, 4);
+    assert.deepEqual(summary.relevanceFiltered, { buyerKeywords: 4, excludeKeywords: 0 });
+    assert.equal(summary.sources.eu_ted.filteredOut, 4);
+}));
+
+test('excludeKeywords drops matching tenders before charging', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { input: { ...INPUT, excludeKeywords: ['mattress'] } });
+    assert.equal(code, 0, output);
+    const rows = await readDataset(dir, 'default');
+    assert.deepEqual(countBy(rows, 'source'), { eu_ted: 4 });
+    assert.equal(await charges(dir), 4);
+    assert.deepEqual((await readValue(dir, 'OUTPUT')).relevanceFiltered, { buyerKeywords: 0, excludeKeywords: 4 });
+}));
+
+test('a query whose tenders are all filtered out succeeds at $0', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, {
+        input: { ...INPUT, buyerKeywords: ['council'], excludeKeywords: ['waste'] },
+    });
+    assert.equal(code, 0, output);
+    assert.equal((await readDataset(dir, 'default')).length, 0);
+    assert.equal(await charges(dir), 0);
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.charged, 0);
+    assert.deepEqual(summary.relevanceFiltered, { buyerKeywords: 4, excludeKeywords: 4 });
+}));
+
+test('invalid buyerKeywords fail before any request or charge', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { input: { ...INPUT, buyerKeywords: ['x'.repeat(101)] } });
+    assert.notEqual(code, 0);
+    assert.match(output, /Invalid input/);
+    assert.equal(await charges(dir), 0);
+}));
+
+test('transient dataset write errors are retried and every tender is delivered and charged once', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK: 'push-flaky' } });
+    assert.equal(code, 0, output);
+    assert.match(output, /attempt 1\/3/);
+    assert.match(output, /attempt 2\/3/);
+    const rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 8);
+    assert.equal(await charges(dir), 8);
+    assert.equal((await readValue(dir, 'OUTPUT')).charged, 8);
+}));
+
+test('a dataset that stays down: 3 attempts, nothing charged, run fails cleanly with OUTPUT', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK: 'push-down' } });
+    assert.notEqual(code, 0);
+    assert.equal((await readDataset(dir, 'default')).length, 0);
+    assert.equal(await charges(dir), 0);
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.charged, 0);
+    assert.equal(summary.delivered, 0);
+    assert.ok(summary.warnings.some((w) => w.code === 'DELIVERY_FAILED' && /3 attempt/.test(w.message)));
+}));
+
+test('a charge that throws after debiting keeps the row and reports the exact charged count', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK: 'charge-throw' } });
+    assert.notEqual(code, 0, 'a failed charge stops the run');
+    assert.match(output, /charge could not be confirmed/);
+    const rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 2, 'the possibly-billed second tender is in the dataset');
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.delivered, 2);
+    assert.equal(summary.charged, 2, 'OUTPUT.charged comes from getChargedEventCount');
+    assert.equal(await charges(dir), summary.charged);
+    assert.ok(summary.warnings.some((w) => w.code === 'CHARGE_FAILED'));
+    const state = await readValue(dir, 'RUN_STATE');
+    assert.equal(Object.keys(state.delivered).length, 2);
+}));
+
+test('each charge carries a unique per-record idempotency key', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK_LOG_KEYS: '1' } });
+    assert.equal(code, 0, output);
+    const keys = [...output.matchAll(/IDEMPOTENCY_KEY (\S+)/g)].map((m) => m[1]);
+    assert.equal(keys.length, 8);
+    assert.equal(new Set(keys).size, 8);
+    for (const key of keys) assert.match(key, /:tender-extracted:(eu_ted|uk_fts):/);
 }));

@@ -12,6 +12,8 @@ export const MAX_ITEMS_LIMIT = 10_000;
 const MAX_CPV_CODES = 50;
 const MAX_KEYWORDS = 20;
 const MAX_KEYWORD_LENGTH = 100;
+export const MAX_RELEVANCE_TERMS = 50;
+export const MAX_RELEVANCE_TERM_LENGTH = 100;
 const DAY_MS = 86_400_000;
 
 /** ISO 3166-1 alpha-2 -> alpha-3 for the countries TED accepts in `buyer-country`. */
@@ -109,6 +111,30 @@ function parseAmount(raw, name) {
     return raw;
 }
 
+/**
+ * Case-insensitive substring terms for the bid-desk relevance filters. They are only ever compared
+ * with String#includes (never compiled into a RegExp or sent upstream), so any character is safe.
+ */
+export const foldText = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function relevanceTerms(raw, name) {
+    const values = stringArray(raw, name);
+    if (values.length > MAX_RELEVANCE_TERMS) {
+        throw new InputError(`"${name}" accepts at most ${MAX_RELEVANCE_TERMS} entries.`);
+    }
+    return [...new Set(values.map((value) => {
+        if (value.length > MAX_RELEVANCE_TERM_LENGTH) {
+            throw new InputError(`Each "${name}" entry is limited to ${MAX_RELEVANCE_TERM_LENGTH} characters.`);
+        }
+        const folded = foldText(value);
+        // A one-character term would match (or exclude) nearly every notice.
+        if ((folded.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 2) {
+            throw new InputError(`"${name}" entry "${value.slice(0, 20)}" needs at least 2 letters or digits.`);
+        }
+        return folded;
+    }))];
+}
+
 const shiftDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 export function parseInput(raw = {}, { now = new Date() } = {}) {
@@ -150,6 +176,9 @@ export function parseInput(raw = {}, { now = new Date() } = {}) {
         return clean;
     }))];
 
+    const buyerKeywords = relevanceTerms(raw.buyerKeywords, 'buyerKeywords');
+    const excludeKeywords = relevanceTerms(raw.excludeKeywords, 'excludeKeywords');
+
     const today = now.toISOString().slice(0, 10);
     const publishedTo = parseDate(raw.publishedTo, 'publishedTo');
     const publishedFrom = parseDate(raw.publishedFrom, 'publishedFrom');
@@ -186,6 +215,8 @@ export function parseInput(raw = {}, { now = new Date() } = {}) {
             cpvPrefixes,
             countries,
             keywords,
+            buyerKeywords,
+            excludeKeywords,
             publishedFrom: from,
             publishedTo: to,
             minValue,

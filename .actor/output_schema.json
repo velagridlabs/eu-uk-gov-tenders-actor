@@ -7,13 +7,25 @@
     "overview": {
       "type": "string",
       "title": "Procurement Notices",
-      "description": "Default dataset items containing normalized EU TED and UK Find a Tender notices with buyer, CPV codes, value, deadline, and early-pipeline flags.",
+      "description": "Default dataset items (Overview view): normalized EU TED and UK Find a Tender notices with buyer, title, country, CPV, deadline, value, source and notice URL.",
       "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+    },
+    "earlyPipeline": {
+      "type": "string",
+      "title": "Early Pipeline Notices",
+      "description": "Early pipeline view: UK1/UK2/UK3 and EU PIN / market consultation columns for pre-tender engagement.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=early_pipeline"
+    },
+    "highValueTenders": {
+      "type": "string",
+      "title": "High-Value Tenders",
+      "description": "High-value view: estimated value, currency, value basis, buyer, deadline, CPV and notice URL.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=high_value_tenders"
     },
     "summary": {
       "type": "string",
       "title": "Run Summary",
-      "description": "JSON summary of the Actor run (delivered/charged counts, per-source status, warnings, and budget status) stored under OUTPUT in the default key-value store.",
+      "description": "JSON summary of the Actor run (delivered and charged counts, relevance-filter counts, per-source status, warnings and budget status) stored under OUTPUT in the default key-value store.",
       "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
     }
   }

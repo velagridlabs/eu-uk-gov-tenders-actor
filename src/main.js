@@ -6,7 +6,8 @@ import { createHttpClient } from './http.js';
 import { tedPages } from './ted.js';
 import { ukPages } from './uk_fts.js';
 import { normalizeTed, normalizeUk } from './normalize.js';
-import { CHARGE_EVENT_NAME, initState, reconcileState, runPipeline } from './pipeline.js';
+import { CHARGE_EVENT_NAME, initState, reconcileState, recordKey, runPipeline } from './pipeline.js';
+import { createDeliverer } from './delivery.js';
 
 export const STATE_KEY = 'RUN_STATE';
 const PERSIST_INTERVAL_MS = 2000;
@@ -56,6 +57,14 @@ export function buildSources(options, client, { fetchedAt, logger }) {
         });
     }
     return { sources, warnings };
+}
+
+/**
+ * One key per record per run: stable across a migration or resurrection of the same run, so the
+ * platform can refuse a duplicate charge, and different across runs.
+ */
+export function idempotencyKeyFactory(runId) {
+    return (record) => `${runId}:${CHARGE_EVENT_NAME}:${recordKey(record)}`.slice(0, 256);
 }
 
 async function loadDeliveredRows() {
@@ -120,7 +129,15 @@ export async function main() {
         state,
         isPpe,
         getRemainingBudget: () => chargingManager.calculateMaxEventChargeCountWithinLimit(CHARGE_EVENT_NAME),
-        deliver: (record) => (isPpe ? Actor.pushData(record, CHARGE_EVENT_NAME) : Actor.pushData(record)),
+        // The row is written first (retried), then charged once with an idempotency key; see delivery.js.
+        deliver: createDeliverer({
+            isPpe,
+            eventName: CHARGE_EVENT_NAME,
+            pushData: (record) => Actor.pushData(record),
+            charge: (options) => Actor.charge(options),
+            idempotencyKeyFor: idempotencyKeyFactory(Actor.getEnv().actorRunId ?? `local-${startedAt}`),
+            logger: log,
+        }),
         persist: (_state, opts) => persist(opts),
         shouldStop: () => aborting,
         logger: log,
@@ -138,6 +155,8 @@ export async function main() {
         charged: isPpe ? chargingManager.getChargedEventCount(CHARGE_EVENT_NAME) : 0,
         earlyPipeline: totals.earlyPipeline,
         duplicatesSkipped: totals.duplicatesSkipped,
+        // Tenders dropped by buyerKeywords / excludeKeywords: never written, never charged.
+        relevanceFiltered: totals.relevanceFiltered,
         bySource: totals.bySource,
         sources: totals.sources,
         warnings,
@@ -148,6 +167,15 @@ export async function main() {
     };
     await Actor.setValue('OUTPUT', summary);
     log.info('Run finished', summary);
+
+    if (totals.deliveryHalted) {
+        const reason = totals.deliveryHalted === 'CHARGE_FAILED'
+            ? 'a charge could not be confirmed by the platform'
+            : 'a tender could not be written to the dataset (it was not charged)';
+        await Actor.fail(`Stopped after ${totals.delivered} delivered tenders because ${reason}. `
+            + 'Delivered tenders are kept; see OUTPUT warnings.');
+        return;
+    }
 
     const reports = Object.values(totals.sources);
     const failed = Object.entries(totals.sources).filter(([, report]) => report.status !== 'ok').map(([name]) => name);
