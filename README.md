@@ -30,7 +30,7 @@ Pay-per-Event, one event only:
 
 - Set a **maximum total charge** on the run; the Actor checks the budget before every write and stops cleanly when it is reached.
 - A tender is written to the dataset **before** it is charged, so you are never billed for a row you did not receive. Transient dataset errors are retried (3 attempts); each charge carries a per-tender idempotency key.
-- Progress is checkpointed (`RUN_STATE`), so a platform migration never delivers or bills the same tender twice within a run.
+- Progress (`RUN_STATE`) is saved before every write and right after every charge, not only on periodic checkpoints, so a crash, timeout, abort, migration or resurrect never delivers or bills the same tender twice within a run, and a tender that reached your dataset is never left unbilled or billed again.
 - Separate runs are independent: schedule with a non-overlapping date window to avoid paying for the same notice again.
 
 ---
@@ -158,7 +158,7 @@ Views choose columns; the input filters choose rows.
 
 ### Run summary
 
-The key-value store record `OUTPUT` holds the run summary: `delivered`, `charged` (exact count of `tender-extracted` events), `earlyPipeline`, `duplicatesSkipped`, `relevanceFiltered` (`{ "buyerKeywords": n, "excludeKeywords": n }` tenders dropped at $0), per-source status (`scanned`, `matched`, `filteredOut`, `delivered`) and warnings.
+The key-value store record `OUTPUT` holds the run summary, kept up to date during the run, written on abort, migration and shortly before the run timeout, and cumulative across resurrects: `status` (`succeeded`, `aborted`, `timeout`, `failed`), `runSegments`, `delivered`, `charged` (exact count of `tender-extracted` events), `earlyPipeline`, `duplicatesSkipped`, `relevanceFiltered` (`{ "buyerKeywords": n, "excludeKeywords": n }` tenders dropped at $0), per-source status (`scanned`, `matched`, `filteredOut`, `delivered`) and warnings.
 
 ---
 

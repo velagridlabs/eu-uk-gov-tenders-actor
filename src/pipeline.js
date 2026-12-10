@@ -8,11 +8,17 @@
  *  - `source:noticeId` is delivered once per run, including across restarts;
  *  - one source failing never discards what the other delivers;
  *  - bid-desk relevance filters (buyerKeywords / excludeKeywords) run before any write or charge;
- *  - a row is written before it is charged, so a billed tender is always in the dataset.
+ *  - a row is written before it is charged, so a billed tender is always in the dataset;
+ *  - crash safety (T-036): every billable tender is announced in RUN_STATE (`pending`) and persisted
+ *    BEFORE it is written, and RUN_STATE is persisted again right after its charge. Deliveries are
+ *    sequential, so after a kill at most one tender is unconfirmed; the next run segment settles it
+ *    against the dataset and the platform's charged count (settlePendingDelivery), so a resurrect
+ *    never charges or writes a tender twice and never leaves a delivered tender unbilled.
  */
 import { UpstreamError } from './http.js';
 import { DeliveryError } from './delivery.js';
 import { foldText } from './input.js';
+import { settlePendingCommit } from './run_state.js';
 
 export const CHARGE_EVENT_NAME = 'tender-extracted';
 
@@ -24,7 +30,35 @@ export function initState(state) {
     target.counters ??= {};
     for (const name of ['delivered', 'charged', 'earlyPipeline', 'duplicatesSkipped']) target.counters[name] ??= 0;
     target.counters.bySource ??= {};
+    target.pending ??= null;
     return target;
+}
+
+/**
+ * Settle the tender that was between "announced" and "charge confirmed" when the previous run
+ * segment died. reconcileState() has already marked it delivered if its row reached the dataset;
+ * here it is billed exactly once (see settlePendingCommit).
+ */
+export async function settlePendingDelivery({
+    state, deliveredKeys, isPpe, charge, platformChargedCount, persist, logger,
+}) {
+    initState(state);
+    const { pending } = state;
+    if (!pending) return { outcome: 'none', chargedCount: 0, eventChargeLimitReached: false };
+    const landed = pending.keys.filter((key) => deliveredKeys.has(key));
+    const result = await settlePendingCommit({
+        pending,
+        landedCount: landed.length,
+        unconfirmedCharges: Number.isFinite(platformChargedCount) ? platformChargedCount - state.counters.charged : 0,
+        isPpe,
+        charge: ({ count, idempotencyKey }) => charge({ eventName: CHARGE_EVENT_NAME, count, idempotencyKey }),
+    });
+    state.counters.charged += result.chargedCount;
+    state.pending = null;
+    await persist();
+    logger?.info(`Resumed tender ${pending.keys.join(', ')} from the previous run segment: `
+        + `${landed.length ? 'delivered' : 'not delivered'} (${result.outcome.replace('_', ' ')}).`);
+    return result;
 }
 
 /** Re-apply rows already in the dataset (written after the last RUN_STATE save). */
@@ -115,11 +149,19 @@ export async function runPipeline({
     deliver,
     persist = async () => {},
     shouldStop = () => false,
+    control = null,
+    track = (promise) => promise,
+    idempotencyKeyFor = null,
     logger = { info: () => {}, warning: () => {} },
+    progress = {},
 }) {
     initState(state);
     const { counters, delivered } = state;
     const warnings = [];
+    // RUN_STATE must be durable after every charge; a failed write is retried by the next one.
+    const persistSafe = () => Promise.resolve(persist(state)).catch((err) => {
+        logger.warning(`Could not save RUN_STATE: ${err?.message ?? err}`);
+    });
     let chargeLimitReached = false;
     // Set when a write or a charge fails for good; the run stops without delivering anything else.
     let deliveryHalted = null;
@@ -144,7 +186,7 @@ export async function runPipeline({
     const budgetExhausted = () => isPpe && getRemainingBudget() <= 0;
     const stopped = () => {
         if (budgetExhausted()) chargeLimitReached = true;
-        return chargeLimitReached || Boolean(deliveryHalted) || itemLimitReached() || shouldStop();
+        return chargeLimitReached || Boolean(deliveryHalted) || itemLimitReached() || shouldStop() || Boolean(control?.stopped);
     };
 
     async function fetchPage(lane) {
@@ -198,37 +240,57 @@ export async function runPipeline({
                 counters.duplicatesSkipped += 1;
                 continue;
             }
-            let result;
-            try {
-                result = await deliver(record);
-            } catch (err) {
-                // The row is not in the dataset and was not charged; stop instead of skipping it silently.
-                if (!(err instanceof DeliveryError)) throw err;
+            if (control?.hardStopped) {
+                // Shutdown in progress: not written, not billed; a resume delivers it once.
                 lane.queue.unshift(record);
-                deliveryHalted = 'DELIVERY_FAILED';
-                addWarning(lane.name, 'DELIVERY_FAILED', `${err.message} Nothing was charged for it; the run stopped.`);
-                await persist(state, { force: true });
                 return;
             }
-            if (isPpe) {
-                if (result?.chargeError) {
-                    // The row is in the dataset; the charge may or may not have reached the platform.
-                    deliveryHalted = 'CHARGE_FAILED';
-                    addWarning(lane.name, 'CHARGE_FAILED', `Charging for ${key} failed after the tender was delivered: `
-                        + `${result.chargeError?.message ?? result.chargeError}. The run stopped; delivered tenders were kept.`);
-                } else {
-                    counters.charged += result?.chargedCount ?? 0;
-                    if (result?.eventChargeLimitReached) chargeLimitReached = true;
-                }
-            }
-            delivered[key] = 1;
-            counters.delivered += 1;
-            counters.bySource[lane.name] = (counters.bySource[lane.name] ?? 0) + 1;
-            lane.report.delivered += 1;
-            if (record.isEarlyPipeline) counters.earlyPipeline += 1;
-            await persist(state, { force: chargeLimitReached || Boolean(deliveryHalted) });
+            // Write, charge and persist run to completion once entered (a shutdown handler drains it).
+            await track(commitOne(lane, record, key));
             return;
         }
+    }
+
+    async function commitOne(lane, record, key) {
+        if (isPpe && idempotencyKeyFor) {
+            // Write-ahead: announce the tender durably before writing it. A failure here throws with
+            // nothing written or charged.
+            state.pending = { keys: [key], idempotencyKey: idempotencyKeyFor(record) };
+            await persist(state);
+        }
+        let result;
+        try {
+            result = await deliver(record);
+        } catch (err) {
+            // The row is not in the dataset and was not charged; stop instead of skipping it silently.
+            // (If a lost response hid a landed write, the announced tender is settled on resume.)
+            if (!(err instanceof DeliveryError)) throw err;
+            lane.queue.unshift(record);
+            deliveryHalted = 'DELIVERY_FAILED';
+            addWarning(lane.name, 'DELIVERY_FAILED', `${err.message} Nothing was charged for it; the run stopped.`);
+            await persistSafe();
+            return;
+        }
+        if (isPpe) {
+            if (result?.chargeError) {
+                // The row is in the dataset; the charge may or may not have reached the platform. The
+                // tender stays pending, so a resurrect settles it with the same idempotency key.
+                deliveryHalted = 'CHARGE_FAILED';
+                addWarning(lane.name, 'CHARGE_FAILED', `Charging for ${key} failed after the tender was delivered: `
+                    + `${result.chargeError?.message ?? result.chargeError}. The run stopped; delivered tenders were kept.`);
+            } else {
+                counters.charged += result?.chargedCount ?? 0;
+                state.pending = null;
+                if (result?.eventChargeLimitReached) chargeLimitReached = true;
+            }
+        }
+        delivered[key] = 1;
+        counters.delivered += 1;
+        counters.bySource[lane.name] = (counters.bySource[lane.name] ?? 0) + 1;
+        lane.report.delivered += 1;
+        if (record.isEarlyPipeline) counters.earlyPipeline += 1;
+        // Immediately after every charge, never only on the periodic persistState event.
+        await persistSafe();
     }
 
     // The run's allowance (maxItems, or less if the budget is smaller) is shared: sources take turns
@@ -242,6 +304,9 @@ export async function runPipeline({
     const mayDeliver = (lane) => withinShare(lane)
         || active.every((other) => other === lane || spent(other) || !withinShare(other));
 
+    Object.assign(progress, {
+        warnings, relevanceFiltered, reports: () => Object.fromEntries(lanes.map((lane) => [lane.name, lane.report])),
+    });
     while (active.length && !stopped()) {
         for (const lane of active) {
             if (stopped()) break;
@@ -257,7 +322,7 @@ export async function runPipeline({
         }
         active = active.filter((lane) => !spent(lane));
     }
-    await persist(state, { force: true });
+    await persistSafe();
 
     const sourceReports = {};
     for (const lane of lanes) {

@@ -143,7 +143,8 @@ async function pipelineWith(sdk, { count = 5, input = {} } = {}) {
         isPpe: true,
         getRemainingBudget: () => 100,
         deliver: deliverer(sdk),
-        persist: async (s, opts) => { persisted.push({ delivered: s.counters.delivered, ...opts }); },
+        persist: async (s) => { persisted.push({ delivered: s.counters.delivered, pending: s.pending }); },
+        idempotencyKeyFor: (record) => `run:tender-extracted:${record.source}:${record.noticeId}`,
         logger: silent,
     });
     return { totals, state, persisted };
@@ -169,7 +170,9 @@ test('pipeline: exhausted writes stop the run with nothing charged for the lost 
     assert.equal(totals.deliveryHalted, 'DELIVERY_FAILED');
     assert.deepEqual(state.delivered, {});
     assert.equal(totals.warnings[0].code, 'DELIVERY_FAILED');
-    assert.ok(persisted.at(-1).force);
+    // Announced before the write; kept so a resurrect can check whether a lost response hid a write.
+    assert.equal(persisted[0].pending.keys.length, 1);
+    assert.equal(persisted.at(-1).delivered, 0);
 });
 
 test('pipeline: a charge error keeps the delivered row, checkpoints it and stops', async () => {
@@ -182,7 +185,8 @@ test('pipeline: a charge error keeps the delivered row, checkpoints it and stops
     assert.equal(sdk.chargedEventCount(), 3, 'OUTPUT.charged uses the SDK count, which includes the possible debit');
     assert.equal(totals.deliveryHalted, 'CHARGE_FAILED');
     assert.equal(totals.warnings[0].code, 'CHARGE_FAILED');
-    assert.ok(persisted.some((p) => p.delivered === 3 && p.force));
+    // Checkpointed right away with the tender still pending, so a resurrect settles it exactly once.
+    assert.ok(persisted.some((p) => p.delivered === 3 && p.pending?.keys.length === 1));
 });
 
 test('pipeline: relevance-filtered tenders are never written or charged', async () => {

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initState, matchesFilters, matchesKeywords, reconcileState, runPipeline } from '../src/pipeline.js';
-import { buildSources, createStatePersister, restoreState } from '../src/main.js';
+import { buildSources, restoreState } from '../src/main.js';
+import { createSerialPersister } from '../src/run_state.js';
 import { UpstreamError } from '../src/http.js';
 import { normalizeTed, normalizeUk } from '../src/normalize.js';
 import {
@@ -206,19 +207,22 @@ test('restoreState pins the first run\'s date window across a restart', () => {
     assert.equal(later.options.publishedTo, '2026-12-08');
 });
 
-test('state persister throttles, forces, and writes snapshots in order', async () => {
+test('serial persister: writes never overlap, queued writes coalesce and carry the latest state', async () => {
     const writes = [];
-    let clock = 10_000;
     const state = { n: 1 };
-    const persist = createStatePersister(state, async (key, value) => { writes.push([key, value.n]); }, { now: () => clock });
-    await persist();
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const persister = createSerialPersister({ write: async (v) => { await gate; writes.push(v.n); }, snapshot: () => state });
+    const first = persister.flush();
+    await new Promise((r) => { setImmediate(r); });
     state.n = 2;
-    await persist();
-    await persist({ force: true });
-    clock += 5000;
+    const second = persister.flush();
     state.n = 3;
-    await persist();
-    assert.deepEqual(writes, [['RUN_STATE', 1], ['RUN_STATE', 2], ['RUN_STATE', 3]]);
+    const third = persister.flush();
+    release();
+    await Promise.all([first, second, third]);
+    assert.deepEqual(writes, [1, 3]);
+    assert.equal(second, third);
 });
 
 test('shouldStop (abort) halts delivery', async () => {

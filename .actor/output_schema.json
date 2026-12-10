@@ -25,7 +25,7 @@
     "summary": {
       "type": "string",
       "title": "Run Summary",
-      "description": "JSON summary of the Actor run (delivered and charged counts, relevance-filter counts, per-source status, warnings and budget status) stored under OUTPUT in the default key-value store.",
+      "description": "JSON summary of the Actor run stored under OUTPUT in the default key-value store, cumulative across resurrected run segments and also written on abort, migration and timeout: status, delivered and charged counts, relevance-filter counts, per-source status, warnings, budget status and run segments.",
       "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
     }
   }

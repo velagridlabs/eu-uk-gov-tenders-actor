@@ -21,6 +21,13 @@ Actor.pushData = async (...args) => {
 Actor.charge = async (options) => {
     chargeCalls += 1;
     if (process.env.MOCK_SDK_LOG_KEYS) process.stdout.write(`IDEMPOTENCY_KEY ${options.idempotencyKey}\n`);
+    // The platform raises these while a run is in progress (here: right after the third charge).
+    if ((mode === 'aborting' || mode === 'migrating') && chargeCalls === 3) {
+        const result = await originalCharge(options);
+        Actor.config.getEventManager().emit(mode);
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        return result;
+    }
     if (mode === 'charge-throw' && chargeCalls === 2) {
         // The SDK counts the event locally before calling the platform, so it may already be debited.
         await originalCharge(options);

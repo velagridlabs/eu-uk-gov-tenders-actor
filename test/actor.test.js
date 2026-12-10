@@ -200,6 +200,37 @@ test('a charge that throws after debiting keeps the row and reports the exact ch
     assert.ok(summary.warnings.some((w) => w.code === 'CHARGE_FAILED'));
     const state = await readValue(dir, 'RUN_STATE');
     assert.equal(Object.keys(state.delivered).length, 2);
+    // The possibly-billed tender stays pending, so a resurrect settles it with the same key.
+    assert.equal(state.pending.keys.length, 1);
+    assert.equal(summary.awaitingChargeConfirmation, 1);
+}));
+
+test('an aborting event drains the tender in flight and writes RUN_STATE and OUTPUT before exit', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK: 'aborting' } });
+    assert.equal(code, 0, output);
+    const rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 3);
+    assert.equal(await charges(dir), 3);
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.status, 'aborted');
+    assert.equal(summary.charged, 3);
+    assert.equal(summary.delivered, 3);
+    const state = await readValue(dir, 'RUN_STATE');
+    assert.equal(state.pending, null);
+    assert.equal(Object.keys(state.delivered).length, 3);
+}));
+
+test('a migrating event saves progress and the run resumes as a new segment without repeats', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir, { env: { MOCK_SDK: 'migrating' } });
+    assert.equal(code, 0, output);
+    const rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 8);
+    assert.equal(new Set(rows.map((r) => `${r.source}:${r.noticeId}`)).size, 8);
+    assert.equal(await charges(dir), 8);
+    const summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.status, 'succeeded');
+    assert.equal(summary.charged, 8);
+    assert.equal(summary.runSegments, 2);
 }));
 
 test('each charge carries a unique per-record idempotency key', () => withStorage(async (dir) => {
