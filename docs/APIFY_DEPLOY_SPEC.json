@@ -2,7 +2,7 @@
   "name": "eu-uk-gov-tenders",
   "title": "EU TED & UK Find a Tender Procurement Extractor",
   "description": "Zero-maintenance EU & UK public procurement monitoring: stateful delta mode delivers only tenders that are new or amended since your last run (unchanged ones free), with EU TED and UK Find a Tender buyers normalized into per-authority rollups for bid desks, CRMs, n8n and MCP agents.",
-  "seoTitle": "EU TED & UK Find a Tender Tender Monitoring: New & Amended Only",
+  "seoTitle": "EU TED & UK Find a Tender Monitor: New & Amended Notices",
   "seoDescription": "EU TED & UK Find a Tender monitoring with delta mode (only new or amended tenders, unchanged free), buyer rollups, early-pipeline flags and MCP/n8n readiness.",
   "categories": ["BUSINESS", "LEAD_GENERATION", "AUTOMATION"],
   "github_repo": "velagridlabs/eu-uk-gov-tenders-actor",
