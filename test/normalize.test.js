@@ -10,7 +10,7 @@ const uk = (raw) => normalizeUk(raw, { fetchedAt: FETCHED_AT });
 
 const SCHEMA = ['source', 'noticeId', 'ocid', 'noticeStage', 'isEarlyPipeline', 'noticeTypeCode', 'title', 'description',
     'buyerName', 'buyerCountry', 'cpvCodes', 'primaryCpv', 'estimatedValue', 'currency', 'valueBasis', 'publishedAt',
-    'deadlineAt', 'noticeUrl', 'languages', 'fetchedAt'];
+    'deadlineAt', 'noticeUrl', 'languages', 'fetchedAt', 'tenderStatus', 'changeType', 'changedFields'];
 
 test('both sources emit the same fields', () => {
     for (const record of [ted(tedCompetition()), ted(tedPin()), uk(ukPipeline()), uk(ukLegacyAward())]) {
@@ -48,6 +48,9 @@ test('TED competition notice', () => {
         noticeUrl: 'https://ted.europa.eu/en/notice/-/detail/853846-2026',
         languages: ['deu'],
         fetchedAt: FETCHED_AT,
+        tenderStatus: null,
+        changeType: 'snapshot',
+        changedFields: [],
     });
 });
 
@@ -159,4 +162,20 @@ test('cleanText truncates, keeps comparison signs and stays fast on hostile mark
     const started = performance.now();
     cleanText(`${'<a'.repeat(100_000)} ${' '.repeat(100_000)}x`);
     assert.ok(performance.now() - started < 2000);
+});
+
+test('UK tender status: OCDS tender.status, else a cancellation tag or UK12 means cancelled', () => {
+    assert.equal(uk(ukPipeline()).tenderStatus, null);
+    assert.equal(uk({ ...ukPipeline(), tender: { ...ukPipeline().tender, status: 'Active' } }).tenderStatus, 'active');
+    assert.equal(uk({ ...ukPipeline(), tender: { ...ukPipeline().tender, status: '<script>' } }).tenderStatus, null);
+    assert.equal(uk({ ...ukLegacyAward(), tag: ['tenderCancellation'] }).tenderStatus, 'cancelled');
+    const uk12 = { ...ukPipeline(), planning: undefined, tender: { ...ukPipeline().tender, documents: [{ id: '116349-2026', noticeType: 'UK12' }] } };
+    assert.equal(uk(uk12).tenderStatus, 'cancelled');
+});
+
+test('every normalized record starts as a snapshot with no changed fields', () => {
+    for (const record of [ted(tedCompetition()), uk(ukEngagement())]) {
+        assert.equal(record.changeType, 'snapshot');
+        assert.deepEqual(record.changedFields, []);
+    }
 });

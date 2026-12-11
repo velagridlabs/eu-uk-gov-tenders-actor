@@ -13,7 +13,11 @@
  *    BEFORE it is written, and RUN_STATE is persisted again right after its charge. Deliveries are
  *    sequential, so after a kill at most one tender is unconfirmed; the next run segment settles it
  *    against the dataset and the platform's charged count (settlePendingDelivery), so a resurrect
- *    never charges or writes a tender twice and never leaves a delivered tender unbilled.
+ *    never charges or writes a tender twice and never leaves a delivered tender unbilled;
+ *  - delta mode (T-031): after the search and relevance filters, a notice already delivered by an
+ *    earlier run with unchanged tracked fields is skipped at $0 (never written, never charged);
+ *    new and amended notices are delivered with `changeType` / `changedFields`, and their
+ *    fingerprint is committed (onDelivered) only after their row is in the dataset.
  */
 import { UpstreamError } from './http.js';
 import { DeliveryError } from './delivery.js';
@@ -28,7 +32,9 @@ export function initState(state) {
     const target = state && typeof state === 'object' ? state : {};
     target.delivered ??= {};
     target.counters ??= {};
-    for (const name of ['delivered', 'charged', 'earlyPipeline', 'duplicatesSkipped']) target.counters[name] ??= 0;
+    for (const name of [
+        'delivered', 'charged', 'earlyPipeline', 'duplicatesSkipped', 'deltaNew', 'deltaAmended', 'deltaSkippedUnchanged',
+    ]) target.counters[name] ??= 0;
     target.counters.bySource ??= {};
     target.pending ??= null;
     return target;
@@ -66,14 +72,20 @@ export function reconcileState(state, datasetItems) {
     initState(state);
     const bySource = {};
     let early = 0;
+    let fresh = 0;
+    let amended = 0;
     for (const item of datasetItems) {
         state.delivered[recordKey(item)] = 1;
         bySource[item.source] = (bySource[item.source] ?? 0) + 1;
         if (item.isEarlyPipeline) early += 1;
+        if (item.changeType === 'new') fresh += 1;
+        else if (item.changeType === 'amended') amended += 1;
     }
     const { counters } = state;
     counters.delivered = Math.max(counters.delivered, datasetItems.length);
     counters.earlyPipeline = Math.max(counters.earlyPipeline, early);
+    counters.deltaNew = Math.max(counters.deltaNew, fresh);
+    counters.deltaAmended = Math.max(counters.deltaAmended, amended);
     for (const [source, count] of Object.entries(bySource)) {
         counters.bySource[source] = Math.max(counters.bySource[source] ?? 0, count);
     }
@@ -139,6 +151,8 @@ export function matchesFilters(record, options) {
 /**
  * @param sources [{ name, pages: AsyncIterable<{items, warnings}>, normalize(raw) }]
  * @param deliver writes one record (and charges it under PPE); resolves to the SDK ChargeResult.
+ * @param classify optional delta classifier: (record) => { changeType: 'new'|'amended'|'unchanged', changedFields }.
+ * @param onDelivered optional hook, called once a record's row is in the dataset (delta commit, rollups).
  */
 export async function runPipeline({
     sources,
@@ -154,9 +168,15 @@ export async function runPipeline({
     idempotencyKeyFor = null,
     logger = { info: () => {}, warning: () => {} },
     progress = {},
+    classify = null,
+    onDelivered = null,
 }) {
     initState(state);
     const { counters, delivered } = state;
+    // A resurrected segment re-scans from the first page, so unchanged notices it meets again are
+    // not counted twice: the run's figure is the larger of the saved count and this segment's.
+    const priorUnchanged = counters.deltaSkippedUnchanged;
+    const unchangedThisSegment = new Set();
     const warnings = [];
     // RUN_STATE must be durable after every charge; a failed write is retried by the next one.
     const persistSafe = () => Promise.resolve(persist(state)).catch((err) => {
@@ -174,6 +194,7 @@ export async function runPipeline({
         exhausted: false,
         report: {
             status: 'ok', pagesFetched: 0, scanned: 0, matched: 0, filteredOut: 0, malformed: 0, delivered: 0,
+            ...(classify ? { unchanged: 0 } : {}),
         },
     }));
 
@@ -226,6 +247,18 @@ export async function runPipeline({
                     lane.report.filteredOut += 1;
                 } else {
                     lane.report.matched += 1;
+                    if (classify && !Object.hasOwn(delivered, recordKey(record))) {
+                        // Delta mode: unchanged since an earlier run -> skipped, never written, never charged.
+                        const verdict = classify(record);
+                        if (verdict.changeType === 'unchanged') {
+                            lane.report.unchanged += 1;
+                            unchangedThisSegment.add(recordKey(record));
+                            counters.deltaSkippedUnchanged = Math.max(priorUnchanged, unchangedThisSegment.size);
+                            continue;
+                        }
+                        record.changeType = verdict.changeType;
+                        record.changedFields = verdict.changedFields;
+                    }
                     lane.queue.push(record);
                 }
             }
@@ -289,6 +322,14 @@ export async function runPipeline({
         counters.bySource[lane.name] = (counters.bySource[lane.name] ?? 0) + 1;
         lane.report.delivered += 1;
         if (record.isEarlyPipeline) counters.earlyPipeline += 1;
+        if (record.changeType === 'new') counters.deltaNew += 1;
+        else if (record.changeType === 'amended') counters.deltaAmended += 1;
+        // The row is in the dataset: only now may its delta fingerprint be committed.
+        try {
+            onDelivered?.(record);
+        } catch (err) {
+            logger.warning(`Could not record ${key} for delta state / rollups: ${err?.message ?? err}`);
+        }
         // Immediately after every charge, never only on the periodic persistState event.
         await persistSafe();
     }

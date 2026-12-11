@@ -4,6 +4,12 @@ import { UK_FTS_HOST } from './http.js';
 
 export const MAX_DESCRIPTION_LENGTH = 5000;
 
+/**
+ * Change-tracking columns. Without delta mode every record is a plain "snapshot"; in delta mode the
+ * pipeline replaces them with "new" or "amended" and the tracked fields that changed.
+ */
+export const CHANGE_TYPES = Object.freeze(['new', 'amended', 'snapshot']);
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 const asArray = (value) => (value === undefined || value === null ? [] : [value].flat(2));
@@ -144,6 +150,10 @@ export function normalizeTed(notice, { fetchedAt }) {
         noticeUrl: `https://ted.europa.eu/en/notice/-/detail/${noticeId}`,
         languages,
         fetchedAt,
+        // TED publishes a status change as a separate notice (stage / notice type), not as a field.
+        tenderStatus: null,
+        changeType: 'snapshot',
+        changedFields: [],
     };
 }
 
@@ -217,6 +227,16 @@ function ukDeadline(release) {
     return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 }
 
+const OCDS_TENDER_STATUSES = new Set(['planning', 'planned', 'active', 'cancelled', 'unsuccessful', 'complete', 'withdrawn']);
+
+/** OCDS `tender.status` (planned, active, cancelled, complete...); a cancellation tag implies "cancelled". */
+export function ukTenderStatus(release) {
+    const status = typeof release.tender?.status === 'string' ? release.tender.status.trim().toLowerCase() : null;
+    if (status && OCDS_TENDER_STATUSES.has(status)) return status;
+    if (asArray(release.tag).includes('tenderCancellation') || ukNoticeType(release) === 'UK12') return 'cancelled';
+    return null;
+}
+
 function ukNoticeUrl(release) {
     if (/^\d{6}-\d{4}$/.test(release.id)) return `https://${UK_FTS_HOST}/Notice/${release.id}`;
     const url = ukDocuments(release).find((doc) => doc?.id === release.id)?.url;
@@ -258,5 +278,8 @@ export function normalizeUk(release, { fetchedAt }) {
         noticeUrl: ukNoticeUrl(release),
         languages: [ISO639[language] ?? language],
         fetchedAt,
+        tenderStatus: ukTenderStatus(release),
+        changeType: 'snapshot',
+        changedFields: [],
     };
 }

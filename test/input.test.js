@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpvToPrefix, InputError, ISO2_TO_ISO3, parseInput, sanitizeKeyword, toIso3 } from '../src/input.js';
+import {
+    cpvToPrefix, DEFAULT_STATE_STORE_NAME, InputError, ISO2_TO_ISO3, parseInput, parseStateStoreName, sanitizeKeyword,
+    STATE_STORE_NAME_MAX_LENGTH, STATE_STORE_NAME_PATTERN, toIso3,
+} from '../src/input.js';
 import { NOW } from './fixtures.js';
 
 const parse = (input) => parseInput(input, { now: NOW });
@@ -117,4 +120,33 @@ test('relevance terms are bounded and validated', () => {
         assert.throws(() => parse({ [name]: ['a'] }), /at least 2 letters or digits/);
         assert.throws(() => parse({ [name]: ['--'] }), /at least 2 letters or digits/);
     }
+});
+
+test('delta mode and buyer rollups: defaults, booleans only', () => {
+    const { options } = parse({});
+    assert.equal(options.deltaMode, false);
+    assert.equal(options.stateStoreName, DEFAULT_STATE_STORE_NAME);
+    assert.equal(options.includeBuyerRollups, true);
+    assert.equal(parse({ deltaMode: true, includeBuyerRollups: false }).options.deltaMode, true);
+    assert.equal(parse({ includeBuyerRollups: false }).options.includeBuyerRollups, false);
+    for (const bad of ['true', 1, {}]) {
+        assert.throws(() => parse({ deltaMode: bad }), /deltaMode/);
+        assert.throws(() => parse({ includeBuyerRollups: bad }), /includeBuyerRollups/);
+    }
+});
+
+test('stateStoreName: safe Apify store names only, bounded length', () => {
+    for (const ok of ['abc', 'uk-nhs-it-watch', 'Tender-Watch-2027', 'a'.repeat(63), ' my-feed ']) {
+        assert.equal(parse({ stateStoreName: ok }).options.stateStoreName, ok.trim(), ok);
+    }
+    assert.equal(parseStateStoreName(''), DEFAULT_STATE_STORE_NAME);
+    assert.equal(parseStateStoreName(null), DEFAULT_STATE_STORE_NAME);
+    for (const bad of [
+        'ab', 'a'.repeat(64), '-leading', 'trailing-', 'has space', 'under_score', 'dot.name', '../etc', 'a/b',
+        'naïve-store', 'x;rm', 'default', 'DEFAULT', 42, ['abc'],
+    ]) {
+        assert.throws(() => parse({ stateStoreName: bad }), InputError, String(bad));
+    }
+    assert.ok(new RegExp(STATE_STORE_NAME_PATTERN).test(DEFAULT_STATE_STORE_NAME));
+    assert.ok(DEFAULT_STATE_STORE_NAME.length <= STATE_STORE_NAME_MAX_LENGTH);
 });

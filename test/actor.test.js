@@ -241,3 +241,89 @@ test('each charge carries a unique per-record idempotency key', () => withStorag
     assert.equal(new Set(keys).size, 8);
     for (const key of keys) assert.match(key, /:tender-extracted:(eu_ted|uk_fts):/);
 }));
+
+const DELTA_INPUT = { ...INPUT, deltaMode: true, stateStoreName: 'e2e-tender-watch' };
+
+/** A new run on the same machine: fresh default dataset and key-value store, same named stores. */
+async function newRun(dir) {
+    await rm(path.join(dir, 'datasets'), { recursive: true, force: true });
+    await rm(path.join(dir, 'key_value_stores/default'), { recursive: true, force: true });
+    await mkdir(path.join(dir, 'key_value_stores/default'), { recursive: true });
+}
+
+test('delta mode over three real-SDK runs: 8 new, then $0, then only the amended TED notice', () => withStorage(async (dir) => {
+    let result = await runActor(dir, { input: DELTA_INPUT });
+    assert.equal(result.code, 0, result.output);
+    let rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 8);
+    assert.ok(rows.every((row) => row.changeType === 'new'));
+    assert.equal(await charges(dir), 8);
+    let summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.delta.newCount, 8);
+    assert.equal(summary.delta.trackedKeysTotal, 8);
+    const state = JSON.parse(await readFile(path.join(dir, 'key_value_stores/e2e-tender-watch/DELTA_STATE.json'), 'utf8'));
+    assert.equal(Object.keys(state.keys).length, 8);
+    const rollups = await readValue(dir, 'BUYER_ROLLUPS');
+    assert.equal(rollups.noticeCount, 8);
+    assert.deepEqual(rollups.buyers.map((b) => [b.buyerName, b.noticeCount]), [
+        ['Verbandsgemeinde Ransbach-Baumbach', 4], ['Walsall Council', 4],
+    ]);
+    assert.deepEqual(Object.keys(rollups.totals.estimatedValueByCurrency), ['EUR', 'GBP']);
+
+    await newRun(dir);
+    result = await runActor(dir, { input: DELTA_INPUT });
+    assert.equal(result.code, 0, result.output);
+    assert.equal((await readDataset(dir, 'default')).length, 0);
+    assert.equal(await charges(dir), 0);
+    summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.charged, 0);
+    assert.equal(summary.deltaSkippedUnchanged, 8);
+    assert.match(result.output, /0 new, 0 amended, 8 unchanged skipped at \$0/);
+
+    await newRun(dir);
+    result = await runActor(dir, { input: DELTA_INPUT, mode: 'amended' });
+    assert.equal(result.code, 0, result.output);
+    rows = await readDataset(dir, 'default');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].noticeId, '2-2026');
+    assert.equal(rows[0].changeType, 'amended');
+    assert.deepEqual(rows[0].changedFields, ['deadlineAt', 'estimatedValue']);
+    assert.equal(await charges(dir), 1);
+    summary = await readValue(dir, 'OUTPUT');
+    assert.equal(summary.delta.amendedCount, 1);
+    assert.equal(summary.deltaSkippedUnchanged, 7);
+}));
+
+test('without delta mode records are snapshots and BUYER_ROLLUPS is written for free', () => withStorage(async (dir) => {
+    const { code, output } = await runActor(dir);
+    assert.equal(code, 0, output);
+    const rows = await readDataset(dir, 'default');
+    assert.ok(rows.every((row) => row.changeType === 'snapshot' && row.changedFields.length === 0));
+    assert.equal(await charges(dir), 8, 'rollups add no charge');
+    assert.equal((await readValue(dir, 'BUYER_ROLLUPS')).noticeCount, 8);
+    assert.equal((await readValue(dir, 'OUTPUT')).buyerRollups.enabled, true);
+    assert.deepEqual(await readdir(path.join(dir, 'key_value_stores')), ['default'], 'no delta store is created');
+}));
+
+test('includeBuyerRollups false skips BUYER_ROLLUPS; an invalid stateStoreName fails before any charge', () => withStorage(async (dir) => {
+    let result = await runActor(dir, { input: { ...INPUT, includeBuyerRollups: false } });
+    assert.equal(result.code, 0, result.output);
+    assert.ok(!(await readdir(path.join(dir, 'key_value_stores/default'))).some((f) => f.startsWith('BUYER_ROLLUPS')));
+    await newRun(dir);
+    result = await runActor(dir, { input: { ...DELTA_INPUT, stateStoreName: '../escape' } });
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Invalid input/);
+    assert.equal(await charges(dir), 0);
+}));
+
+test('a damaged DELTA_STATE fails the run at $0 and is left untouched', () => withStorage(async (dir) => {
+    const storeDir = path.join(dir, 'key_value_stores/e2e-tender-watch');
+    await mkdir(storeDir, { recursive: true });
+    await writeFile(path.join(storeDir, 'DELTA_STATE.json'), JSON.stringify({ something: 'else' }));
+    const { code, output } = await runActor(dir, { input: DELTA_INPUT });
+    assert.notEqual(code, 0);
+    assert.match(output, /Delta state error/);
+    assert.equal((await readDataset(dir, 'default')).length, 0);
+    assert.equal(await charges(dir), 0);
+    assert.deepEqual(JSON.parse(await readFile(path.join(storeDir, 'DELTA_STATE.json'), 'utf8')), { something: 'else' });
+}));

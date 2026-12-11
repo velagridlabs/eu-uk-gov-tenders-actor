@@ -2,7 +2,7 @@
   "$schema": "https://apify.com/schemas/v1/output.ide.json",
   "actorOutputSchemaVersion": 1,
   "title": "EU TED & UK Find a Tender Procurement Extractor Output",
-  "description": "Normalized EU TED v3 and UK Find a Tender procurement notices (including UK1/UK2 early pipeline and EU Prior Information Notices) stored in the default dataset, plus a JSON run summary in the default key-value store.",
+  "description": "Normalized EU TED v3 and UK Find a Tender procurement notices (including UK1/UK2 early pipeline and EU Prior Information Notices) stored in the default dataset, with optional delta change tracking, plus a JSON run summary and contracting-authority (buyer) rollups in the default key-value store.",
   "properties": {
     "overview": {
       "type": "string",
@@ -22,11 +22,23 @@
       "description": "High-value view: estimated value, currency, value basis, buyer, deadline, CPV and notice URL.",
       "template": "{{links.apiDefaultDatasetUrl}}/items?view=high_value_tenders"
     },
+    "deltaChanges": {
+      "type": "string",
+      "title": "Delta Changes (new & amended)",
+      "description": "Delta changes view: change type (new / amended / snapshot), changed fields, buyer, title, deadline, value, stage, status and notice URL. In deltaMode runs only new or amended tenders are delivered.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=delta_changes"
+    },
     "summary": {
       "type": "string",
       "title": "Run Summary",
-      "description": "JSON summary of the Actor run stored under OUTPUT in the default key-value store, cumulative across resurrected run segments and also written on abort, migration and timeout: status, delivered and charged counts, relevance-filter counts, per-source status, warnings, budget status and run segments.",
+      "description": "JSON summary of the Actor run stored under OUTPUT in the default key-value store, cumulative across resurrected run segments and also written on abort, migration and timeout: status, delivered and charged counts, delta summary (new, amended, unchanged skipped at $0, tracked keys), relevance-filter counts, per-source status, warnings, budget status and run segments.",
       "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+    },
+    "buyerRollups": {
+      "type": "string",
+      "title": "Buyer Procurement Rollups",
+      "description": "JSON record BUYER_ROLLUPS in the default key-value store: normalized contracting authorities across EU TED and UK Find a Tender with notice counts, sources, countries, estimated value per currency (never mixed), primary CPV codes and sectors, earliest upcoming deadline, deadlines within 14 days and early-pipeline counts. Free; written when includeBuyerRollups is true (default).",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/BUYER_ROLLUPS"
     }
   }
 }

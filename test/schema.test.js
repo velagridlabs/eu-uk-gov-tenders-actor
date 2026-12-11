@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_RELEVANCE_TERMS, MAX_RELEVANCE_TERM_LENGTH } from '../src/input.js';
+import {
+    DEFAULT_STATE_STORE_NAME, MAX_RELEVANCE_TERMS, MAX_RELEVANCE_TERM_LENGTH, STATE_STORE_NAME_MAX_LENGTH,
+    STATE_STORE_NAME_MIN_LENGTH, STATE_STORE_NAME_PATTERN,
+} from '../src/input.js';
 import { normalizeTed, normalizeUk } from '../src/normalize.js';
 import { FETCHED_AT, tedCompetition, tedPin, ukEngagement, ukPipeline } from './fixtures.js';
 
@@ -23,10 +26,11 @@ test('output schema v1 exposes the dataset views and the OUTPUT summary', async 
     const output = await readJson('.actor/output_schema.json');
     assert.equal(output.actorOutputSchemaVersion, 1);
     const templates = Object.values(output.properties).map((p) => p.template);
-    for (const view of ['overview', 'early_pipeline', 'high_value_tenders']) {
+    for (const view of ['overview', 'early_pipeline', 'high_value_tenders', 'delta_changes']) {
         assert.ok(templates.includes(`{{links.apiDefaultDatasetUrl}}/items?view=${view}`), view);
     }
     assert.ok(templates.includes('{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT'));
+    assert.ok(templates.includes('{{links.apiDefaultKeyValueStoreUrl}}/records/BUYER_ROLLUPS'));
     const { views } = await readJson('.actor/dataset_schema.json');
     for (const template of templates) {
         const view = /view=(\w+)/.exec(template)?.[1];
@@ -38,9 +42,10 @@ const REQUIRED_VIEW_FIELDS = {
     overview: ['buyerName', 'title', 'buyerCountry', 'primaryCpv', 'deadlineAt', 'estimatedValue', 'source', 'noticeUrl'],
     early_pipeline: ['isEarlyPipeline', 'noticeTypeCode', 'buyerName', 'title', 'deadlineAt', 'noticeUrl'],
     high_value_tenders: ['estimatedValue', 'currency', 'valueBasis', 'buyerName', 'deadlineAt', 'primaryCpv', 'noticeUrl'],
+    delta_changes: ['changeType', 'changedFields', 'buyerName', 'title', 'deadlineAt', 'estimatedValue', 'currency', 'noticeStage', 'noticeUrl'],
 };
 
-test('dataset views overview, early_pipeline and high_value_tenders are well formed', async () => {
+test('dataset views overview, early_pipeline, high_value_tenders and delta_changes are well formed', async () => {
     const schema = await readJson('.actor/dataset_schema.json');
     assert.equal(schema.actorSpecification, 1);
     const known = Object.keys(schema.fields.properties);
@@ -83,6 +88,29 @@ test('input schema declares bounded buyerKeywords and excludeKeywords matching t
     }
 });
 
+test('input schema declares deltaMode, stateStoreName and includeBuyerRollups matching the validator', async () => {
+    const { properties } = await readJson('.actor/input_schema.json');
+    assert.equal(properties.deltaMode.type, 'boolean');
+    assert.equal(properties.deltaMode.default, false, 'opt-in: backward compatible');
+    assert.match(properties.deltaMode.description, /never charged/);
+    assert.equal(properties.includeBuyerRollups.type, 'boolean');
+    assert.equal(properties.includeBuyerRollups.default, true);
+    assert.match(properties.includeBuyerRollups.description, /no extra charge/);
+    const store = properties.stateStoreName;
+    assert.equal(store.type, 'string');
+    assert.equal(store.default, DEFAULT_STATE_STORE_NAME);
+    assert.equal(store.pattern, STATE_STORE_NAME_PATTERN);
+    assert.equal(store.minLength, STATE_STORE_NAME_MIN_LENGTH);
+    assert.equal(store.maxLength, STATE_STORE_NAME_MAX_LENGTH);
+});
+
+test('dataset schema documents the change-tracking columns', async () => {
+    const { fields } = await readJson('.actor/dataset_schema.json');
+    assert.deepEqual(fields.properties.changeType.enum, ['new', 'amended', 'snapshot']);
+    assert.equal(fields.properties.changedFields.type, 'array');
+    assert.deepEqual(fields.properties.tenderStatus.type, ['string', 'null']);
+});
+
 test('no apify-default-dataset-item event and only tender-extracted priced in the deploy spec', async () => {
     const spec = await readJson('docs/APIFY_DEPLOY_SPEC.json');
     assert.deepEqual(Object.keys(spec.ppe_event), ['tender-extracted']);
@@ -103,10 +131,31 @@ test('README carries pricing, both sample sources, the MCP snippet and canonical
         'buyerKeywords',
         'excludeKeywords',
         'high_value_tenders',
+        'delta_changes',
+        'deltaMode',
+        'stateStoreName',
+        'changedFields',
+        'deltaSkippedUnchanged',
+        'BUYER_ROLLUPS',
+        'includeBuyerRollups',
     ]) assert.ok(readme.includes(text), text);
     const sample = /## Output[\s\S]*?```json\n([\s\S]*?)```/.exec(readme)[1];
     assert.equal(JSON.parse(sample).length, 2);
     const mcp = /## Use with AI agents[\s\S]*?```json\n([\s\S]*?)```/.exec(readme)[1];
     assert.equal(JSON.parse(mcp).mcpServers.apify.url, 'https://mcp.apify.com/?actors=velagrid/eu-uk-gov-tenders');
     assert.doesNotMatch(readme, /apify-default-dataset-item/);
+});
+
+test('store copy leads with monitoring and delta, and carries no banned wrapper phrasing or foreign links', async () => {
+    const readme = await readFile(path.join(root, 'README.md'), 'utf8');
+    const spec = await readJson('docs/APIFY_DEPLOY_SPEC.json');
+    const actor = await readJson('.actor/actor.json');
+    const hero = readme.split('\n').find((line) => line.startsWith('**'));
+    assert.match(hero, /Zero-maintenance/);
+    assert.match(hero, /new or amended/);
+    for (const text of [spec.description, spec.seoDescription, actor.description]) assert.match(text, /delta|new (or|&) amended/i);
+    const all = [readme, JSON.stringify(spec), JSON.stringify(actor), await readFile(path.join(root, '.actor/input_schema.json'), 'utf8')].join('\n');
+    for (const banned of [/free (and )?(official )?open api/i, /reads live/i, /no browser/i, /no prox/i, /wrapper/i, /Kkordik\//, /deckme\.io/i]) {
+        assert.doesNotMatch(all, banned);
+    }
 });

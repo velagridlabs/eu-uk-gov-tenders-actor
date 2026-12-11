@@ -15,6 +15,12 @@ const MAX_KEYWORD_LENGTH = 100;
 export const MAX_RELEVANCE_TERMS = 50;
 export const MAX_RELEVANCE_TERM_LENGTH = 100;
 const DAY_MS = 86_400_000;
+export const DEFAULT_STATE_STORE_NAME = 'eu-uk-gov-tenders-delta-state';
+export const STATE_STORE_NAME_MIN_LENGTH = 3;
+export const STATE_STORE_NAME_MAX_LENGTH = 63;
+/** Apify storage names: letters, digits and inner hyphens; no leading or trailing hyphen. */
+export const STATE_STORE_NAME_PATTERN = '^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$';
+const STATE_STORE_NAME_RE = new RegExp(STATE_STORE_NAME_PATTERN);
 
 /** ISO 3166-1 alpha-2 -> alpha-3 for the countries TED accepts in `buyer-country`. */
 export const ISO2_TO_ISO3 = Object.freeze({
@@ -135,6 +141,32 @@ function relevanceTerms(raw, name) {
     }))];
 }
 
+/**
+ * The named key-value store that keeps delta fingerprints between runs. Only a closed alphabet is
+ * accepted, so the name can never address another storage, a path or the run's default store.
+ */
+export function parseStateStoreName(raw) {
+    if (raw === undefined || raw === null || raw === '') return DEFAULT_STATE_STORE_NAME;
+    if (typeof raw !== 'string') throw new InputError('"stateStoreName" must be a string.');
+    const name = raw.trim();
+    if (name.length < STATE_STORE_NAME_MIN_LENGTH || name.length > STATE_STORE_NAME_MAX_LENGTH) {
+        throw new InputError(`"stateStoreName" must be ${STATE_STORE_NAME_MIN_LENGTH} to ${STATE_STORE_NAME_MAX_LENGTH} characters long.`);
+    }
+    if (!STATE_STORE_NAME_RE.test(name)) {
+        throw new InputError('"stateStoreName" may contain only letters a-z, digits and inner hyphens (e.g. "my-tender-watch").');
+    }
+    if (name.toLowerCase() === 'default') {
+        throw new InputError('"stateStoreName" must not be "default": use a dedicated named store.');
+    }
+    return name;
+}
+
+function parseBoolean(raw, name, fallback) {
+    const value = raw ?? fallback;
+    if (typeof value !== 'boolean') throw new InputError(`"${name}" must be true or false.`);
+    return value;
+}
+
 const shiftDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 export function parseInput(raw = {}, { now = new Date() } = {}) {
@@ -208,6 +240,11 @@ export function parseInput(raw = {}, { now = new Date() } = {}) {
         throw new InputError(`"maxItems" must be a whole number from 1 to ${MAX_ITEMS_LIMIT}.`);
     }
 
+    const deltaMode = parseBoolean(raw.deltaMode, 'deltaMode', false);
+    // Validated even when delta mode is off, so a typo is caught before the first delta run.
+    const stateStoreName = parseStateStoreName(raw.stateStoreName);
+    const includeBuyerRollups = parseBoolean(raw.includeBuyerRollups, 'includeBuyerRollups', true);
+
     return {
         warnings,
         options: {
@@ -224,6 +261,9 @@ export function parseInput(raw = {}, { now = new Date() } = {}) {
             includeEarlyPipeline,
             stages,
             maxItems,
+            deltaMode,
+            stateStoreName,
+            includeBuyerRollups,
         },
     };
 }

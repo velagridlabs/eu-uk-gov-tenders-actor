@@ -108,6 +108,29 @@
       "minimum": 1,
       "maximum": 10000,
       "sectionCaption": "Limits"
+    },
+    "deltaMode": {
+      "title": "Delta mode: only new or amended tenders",
+      "type": "boolean",
+      "description": "Stateful change tracking across runs. When on, notices delivered by an earlier run with the same state store are skipped at $0 unless a tracked field changed (submission deadline, value or currency, stage or notice type, tender status, title, CPV codes, buyer). Delivered records carry changeType (\"new\" or \"amended\") and changedFields. Built for scheduled bid-desk, CRM, n8n and MCP feeds. Unchanged notices are never charged.",
+      "default": false,
+      "sectionCaption": "Change tracking and rollups"
+    },
+    "stateStoreName": {
+      "title": "Delta state store name",
+      "type": "string",
+      "description": "Named key-value store that keeps delta fingerprints between runs (record DELTA_STATE). Use one name per monitoring feed, e.g. \"uk-nhs-it-watch\". 3 to 63 characters: letters, digits and inner hyphens. Only used when delta mode is on.",
+      "editor": "textfield",
+      "default": "eu-uk-gov-tenders-delta-state",
+      "minLength": 3,
+      "maxLength": 63,
+      "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$"
+    },
+    "includeBuyerRollups": {
+      "title": "Buyer procurement rollups",
+      "type": "boolean",
+      "description": "Write BUYER_ROLLUPS to the default key-value store: contracting authorities normalized across EU TED and UK Find a Tender with notice counts, countries, estimated value per currency (never mixed), CPV sectors, earliest deadline and urgent (14-day) deadline counts. Free: no extra charge.",
+      "default": true
     }
   }
 }

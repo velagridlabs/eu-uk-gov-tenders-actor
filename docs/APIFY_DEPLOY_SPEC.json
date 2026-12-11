@@ -1,21 +1,22 @@
 {
   "name": "eu-uk-gov-tenders",
   "title": "EU TED & UK Find a Tender Procurement Extractor",
-  "description": "Zero-maintenance EU TED & UK Find a Tender procurement pipeline: tenders, awards, and early-pipeline notices (UK1-UK3, EU PIN/PMC) unified into one auditable schema for CRMs, workflows, and MCP agents. Filtered-out and empty runs are free.",
-  "seoTitle": "EU TED & UK Find a Tender Procurement Pipeline & MCP",
-  "seoDescription": "Unified EU TED & UK Find a Tender procurement pipeline with UK1/UK2/PIN early-pipeline flags, buyer filtering, and MCP/n8n readiness at $3/1k tenders.",
+  "description": "Zero-maintenance EU & UK public procurement monitoring: stateful delta mode delivers only tenders that are new or amended since your last run (unchanged ones free), with EU TED and UK Find a Tender buyers normalized into per-authority rollups for bid desks, CRMs, n8n and MCP agents.",
+  "seoTitle": "EU TED & UK Find a Tender Tender Monitoring: New & Amended Only",
+  "seoDescription": "EU TED & UK Find a Tender monitoring with delta mode (only new or amended tenders, unchanged free), buyer rollups, early-pipeline flags and MCP/n8n readiness.",
   "categories": ["BUSINESS", "LEAD_GENERATION", "AUTOMATION"],
   "github_repo": "velagridlabs/eu-uk-gov-tenders-actor",
   "ppe_event": {
     "tender-extracted": {
       "eventTitle": "Tender extracted",
-      "eventDescription": "One procurement notice delivered to the dataset. Empty results, filtered-out notices and failed sources are free.",
+      "eventDescription": "One procurement notice delivered to the dataset. Empty results, filtered-out notices, unchanged notices skipped in delta mode, buyer rollups and failed sources are free.",
       "eventPriceUsd": 0.003
     }
   },
   "monetization_notes": [
     "The price is a recommendation; if it changes, update the README pricing table to match.",
-    "Remove the synthetic 'apify-default-dataset-item' event: with it enabled, every record would be billed twice."
+    "Remove the synthetic 'apify-default-dataset-item' event: with it enabled, every record would be billed twice.",
+    "Delta mode (deltaMode) and BUYER_ROLLUPS add no charge events: unchanged notices are never written or charged, and rollups are computed in-run."
   ],
   "environment_variables": [],
   "default_run_options": {
@@ -30,5 +31,15 @@
     "publishedTo": "2026-12-07",
     "maxItems": 10
   },
-  "expected_test_result": "status SUCCEEDED; 10 records, 5 from eu_ted and 5 from uk_fts, each with a CPV code starting 72 or 48 and publishedAt between 2026-12-01 and 2026-12-07; tender-extracted charged 10 times ($0.03)."
+  "expected_test_result": "status SUCCEEDED; 10 records, 5 from eu_ted and 5 from uk_fts, each with a CPV code starting 72 or 48 and publishedAt between 2026-12-01 and 2026-12-07, changeType 'snapshot'; tender-extracted charged 10 times ($0.03); BUYER_ROLLUPS record present in the default key-value store with noticeCount 10.",
+  "delta_test_input": {
+    "sources": ["eu_ted", "uk_fts"],
+    "cpvCodes": ["72000000", "48000000"],
+    "publishedFrom": "2026-12-01",
+    "publishedTo": "2026-12-07",
+    "maxItems": 10,
+    "deltaMode": true,
+    "stateStoreName": "qa-delta-smoke"
+  },
+  "expected_delta_test_result": "Run 1: SUCCEEDED, 10 records with changeType 'new', charged 10, OUTPUT.delta.newCount 10, named store qa-delta-smoke holds DELTA_STATE with 10 keys. Run 2 with the same input: SUCCEEDED; no notice ID from run 1 reappears unless its tracked fields changed (then changeType 'amended' with changedFields); every other record is a notice run 1 did not take (changeType 'new'); charged equals the record count; OUTPUT.deltaSkippedUnchanged counts the skipped run 1 notices at $0. Delete the qa-delta-smoke store afterwards."
 }

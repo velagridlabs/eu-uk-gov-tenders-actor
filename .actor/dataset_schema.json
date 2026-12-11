@@ -107,6 +107,29 @@
       },
       "fetchedAt": {
         "type": "string"
+      },
+      "tenderStatus": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "UK Find a Tender OCDS tender status (planned, active, cancelled, complete, unsuccessful, withdrawn); null for EU TED, which publishes status changes as separate notices."
+      },
+      "changeType": {
+        "type": "string",
+        "enum": [
+          "new",
+          "amended",
+          "snapshot"
+        ],
+        "description": "\"snapshot\" without delta mode. In delta mode: \"new\" (never delivered by an earlier run with the same stateStoreName) or \"amended\" (tracked fields changed since then)."
+      },
+      "changedFields": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Delta mode, amended notices only: the tracked fields that changed (e.g. deadlineAt, estimatedValue, currency, noticeStage, tenderStatus, title, cpvCodes)."
       }
     }
   },
@@ -306,6 +329,94 @@
           },
           "noticeStage": {
             "label": "Stage",
+            "format": "text"
+          },
+          "noticeUrl": {
+            "label": "Notice",
+            "format": "link"
+          }
+        }
+      }
+    },
+    "delta_changes": {
+      "title": "Delta changes",
+      "description": "Change-tracking columns for deltaMode runs: whether each tender is new or amended since the previous run with the same stateStoreName, and which tracked fields changed (deadline, value, currency, stage, status, title, CPV). Unchanged notices are never delivered or charged in delta mode.",
+      "transformation": {
+        "fields": [
+          "changeType",
+          "changedFields",
+          "buyerName",
+          "title",
+          "deadlineAt",
+          "estimatedValue",
+          "currency",
+          "noticeStage",
+          "noticeTypeCode",
+          "tenderStatus",
+          "buyerCountry",
+          "primaryCpv",
+          "publishedAt",
+          "source",
+          "noticeUrl"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "changeType": {
+            "label": "Change",
+            "format": "text"
+          },
+          "changedFields": {
+            "label": "Changed fields",
+            "format": "array"
+          },
+          "buyerName": {
+            "label": "Buyer",
+            "format": "text"
+          },
+          "title": {
+            "label": "Title",
+            "format": "text"
+          },
+          "deadlineAt": {
+            "label": "Deadline",
+            "format": "text"
+          },
+          "estimatedValue": {
+            "label": "Estimated value",
+            "format": "number"
+          },
+          "currency": {
+            "label": "Currency",
+            "format": "text"
+          },
+          "noticeStage": {
+            "label": "Stage",
+            "format": "text"
+          },
+          "noticeTypeCode": {
+            "label": "Notice type",
+            "format": "text"
+          },
+          "tenderStatus": {
+            "label": "Tender status",
+            "format": "text"
+          },
+          "buyerCountry": {
+            "label": "Country",
+            "format": "text"
+          },
+          "primaryCpv": {
+            "label": "CPV",
+            "format": "text"
+          },
+          "publishedAt": {
+            "label": "Published",
+            "format": "text"
+          },
+          "source": {
+            "label": "Source",
             "format": "text"
           },
           "noticeUrl": {
